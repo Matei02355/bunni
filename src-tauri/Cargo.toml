@@ -1,0 +1,35 @@
+[package]
+name = "bunni"
+version = "2.0.0"
+license = "MIT"
+edition = "2024"
+description = "Compact Windows download manager"
+authors = ["Bunni contributors"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-notification = "2"
+rfd = "0.17"
+open = "5"
+dirs = "6"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy", "stream"] }
+tokio = { version = "1", features = ["fs", "io-util", "sync", "time", "net", "rt-multi-thread", "macros"] }
+tokio-util = "0.7"
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+anyhow = "1"
+percent-encoding = "2"
+httpdate = "1"
+tempfile = "3"
+
+[profile.release]
+opt-level = "s"
+codegen-units = 8
+strip = true
+panic = "abort"

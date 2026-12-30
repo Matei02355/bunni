@@ -1,0 +1,5 @@
+{
+  "bundle": {
+    "resources": { "host/bunni-host.exe": "bunni-host.exe", "host/io.bunni.json": "io.bunni.json" }
+  }
+}

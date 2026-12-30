@@ -1,0 +1,9 @@
+{
+  "name": "io.bunni",
+  "description": "Bunni download manager",
+  "path": "bunni-host.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://hbldbjgpcbahdmcjjnmnmogapnamndjf/"
+  ]
+}

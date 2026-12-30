@@ -1,0 +1,33 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Bunni",
+  "version": "2.0.0",
+  "identifier": "io.github.matei02355.bunni",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{
+      "label": "main", "title": "Bunni", "width": 660, "height": 566,
+      "minWidth": 414, "minHeight": 388, "center": true,
+      "backgroundColor": "#141517", "decorations": false, "dragDropEnabled": false
+    }],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Bunni",
+    "shortDescription": "Download manager for Windows",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/256x256.png", "icons/icon.ico"],
+    "resources": { "../extension/": "extension/" },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser", "installerIcon": "icons/icon.ico",
+        "installerHooks": "host/install.nsh", "compression": "lzma"
+      }
+    }
+  }
+}
