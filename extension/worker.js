@@ -3,8 +3,10 @@
 const HOST = "io.bunni";
 const PREFIX = "capture:";
 const ALARM = "bunni-recovery";
+const REFRESH = "bunni-local-update";
 const DEFAULTS = { enabled: true, review: true };
 const busy = new Set();
+let requests = 0;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const web = (raw) => {
   try {
@@ -76,10 +78,12 @@ function host() {
 
 async function once(message) {
   const channel = host();
+  requests++;
   try {
     return await channel.ask(message);
   } finally {
     channel.close();
+    requests--;
   }
 }
 
@@ -260,7 +264,39 @@ async function badge() {
   await chrome.action.setBadgeBackgroundColor({ color: "#575962" });
 }
 
+// The signed desktop installer refreshes this directory. Read only our own
+// local manifest, and leave the worker alone while it owns a download.
+async function refreshBundle() {
+  const active = chrome.runtime.getManifest();
+  if (active.update_url || busy.size || requests) return;
+  const response = await fetch(chrome.runtime.getURL("manifest.json"), {
+    cache: "no-store",
+  });
+  if (!response.ok) return;
+  const disk = await response.json();
+  if (disk.key !== active.key || !/^\d+\.\d+\.\d+$/.test(disk.version)) return;
+  const running = active.version.split(".").map(Number);
+  const newer = disk.version.split(".").map(Number);
+  const first = newer.findIndex((component, i) => component !== running[i]);
+  if (first < 0 || newer[first] < running[first]) return;
+  if (chrome.runtime.getContexts) {
+    const views = await chrome.runtime.getContexts({
+      contextTypes: ["POPUP", "TAB"],
+    });
+    if (views.length) return;
+  }
+  const saved = await chrome.storage.local.get(null);
+  if (
+    busy.size ||
+    requests ||
+    Object.keys(saved).some((key) => key.startsWith(PREFIX))
+  )
+    return;
+  chrome.runtime.reload();
+}
+
 chrome.runtime.onInstalled.addListener(async (event) => {
+  await chrome.alarms.create(REFRESH, { periodInMinutes: 30 });
   await chrome.contextMenus.removeAll();
   const patterns = ["http://*/*", "https://*/*"];
   chrome.contextMenus.create({
@@ -310,8 +346,11 @@ chrome.storage.onChanged.addListener((changes) => {
 });
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM) void recover();
+  if (alarm.name === REFRESH) void refreshBundle().catch(() => {});
 });
 chrome.runtime.onStartup.addListener(() => {
+  void chrome.alarms.create(REFRESH, { periodInMinutes: 30 });
+  void refreshBundle().catch(() => {});
   void recover();
 });
 void badge();

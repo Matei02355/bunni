@@ -22,6 +22,7 @@ const shot = async (name) => {
   });
 };
 try {
+  await page.clock.install();
   await page.addInitScript(() => {
     const folder = "C:\\Users\\Alex\\Downloads";
     const state = (window.demo = {
@@ -33,12 +34,25 @@ try {
         concurrent: 3,
         tray: true,
         notify: true,
+        autoUpdate: true,
       },
       extension: "C:\\Users\\Alex\\AppData\\Local\\Bunni\\extension",
-      version: "2.0.0",
+      version: "2.1.0",
+      update: { phase: "idle" },
     });
-    const run = async (name, { request: r } = {}) => {
+    const run = async (name, { request: r, automatic } = {}) => {
       if (name === "snapshot") return structuredClone(state);
+      if (name === "check_update") {
+        state.update = { phase: "current" };
+        return;
+      }
+      if (name === "install_update") {
+        window.installs ??= [];
+        window.installs.push(automatic);
+        state.update = { phase: "installing" };
+        window.changed();
+        return;
+      }
       if (name === "choose_folder") return "D:\\Media";
       if (name !== "action") throw Error("Unexpected command");
       window.last = r;
@@ -80,8 +94,12 @@ try {
   await page.click("#settings");
   await page.selectOption("#connections", "3");
   await page.click("#defaultDest");
+  await page.click("#checkUpdate");
+  await page.waitForSelector("#updateStatus[data-phase=current]");
   await shot("preferences");
+  await page.locator("#autoUpdate").uncheck();
   await page.click("#prefs .primary");
+  assert.equal(await page.evaluate(() => demo.settings.autoUpdate), false);
   assert.equal(
     await page.evaluate(() => window.demo.settings.folder),
     "D:\\Media",
@@ -222,9 +240,59 @@ try {
   await page.click("#new .primary");
   await page.waitForSelector("#new .error:not([hidden])");
   await page.keyboard.press("Escape");
+  await page.evaluate(async () => {
+    demo.update = { phase: "ready", version: "2.2.0" };
+    await refresh();
+  });
+  await page.waitForSelector("#updateBanner:not([hidden])");
+  assert.equal(await page.isDisabled("#restart"), true);
+  await page.clock.fastForward(65000);
+  assert.equal(await page.evaluate(() => window.installs), undefined);
+  await page.evaluate(async () => {
+    demo.jobs.forEach((j) => (j.status = "paused"));
+    await refresh();
+  });
+  await page.clock.fastForward(65000);
+  assert.equal(await page.evaluate(() => window.installs), undefined);
+  await page.click("#settings");
+  await page.locator("#autoUpdate").check();
+  await page.click("#prefs .primary");
+  await page.waitForFunction(() =>
+    document.querySelector("#restartHint").textContent.includes("Restarting"),
+  );
+  await shot("update");
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    414,
+  );
+  await page.click("#snooze");
+  await page.clock.fastForward(65000);
+  assert.equal(await page.evaluate(() => window.installs), undefined);
+  await page.click("#settings");
+  await page.click("#checkUpdate");
+  await page.waitForFunction(() => window.installs?.length);
+  assert.deepEqual(await page.evaluate(() => window.installs), [false]);
+  // Simulate the next launch with automatic updating enabled.
+  await page.reload();
+  await page.waitForSelector("#empty:not([hidden])");
+  await page.evaluate(async () => {
+    demo.update = { phase: "ready", version: "2.2.0" };
+    await refresh();
+  });
+  await page.click("#add");
+  await page.clock.fastForward(65000);
+  assert.equal(await page.evaluate(() => window.installs), undefined);
+  await page.keyboard.press("Escape");
+  await page.clock.fastForward(1500);
+  await page.clock.fastForward(45000);
+  await page.keyboard.press("ArrowRight");
+  await page.clock.fastForward(30000);
+  assert.equal(await page.evaluate(() => window.installs), undefined);
+  await page.clock.fastForward(61000);
+  assert.deepEqual(await page.evaluate(() => window.installs), [true]);
   assert.deepEqual(errors, []);
   console.log(
-    "Desktop controls, review dialog, narrow view and batch checks passed.",
+    "Desktop controls, review, compact layout, batch and update checks passed.",
   );
 } finally {
   await browser.close();

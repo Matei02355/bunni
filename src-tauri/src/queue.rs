@@ -24,6 +24,13 @@ pub struct Settings {
     pub connections: usize,
     pub notify: bool,
     pub tray: bool,
+    #[serde(default = "updates_enabled")]
+    pub auto_update: bool,
+}
+
+// Existing 2.0 queues predate this preference.
+fn updates_enabled() -> bool {
+    true
 }
 
 impl Settings {
@@ -229,6 +236,7 @@ struct Model {
     pending: HashMap<String, Instant>,
     cancelling: HashSet<String>,
     stopping: bool,
+    last_browser: Option<Instant>,
     warning: Option<String>,
     path: PathBuf,
 }
@@ -336,6 +344,7 @@ impl Engine {
                 connections: 6,
                 notify: true,
                 tray: true,
+                auto_update: true,
             },
             jobs: vec![],
             connected: false,
@@ -350,6 +359,7 @@ impl Engine {
             path,
             warning,
             stopping: false,
+            last_browser: None,
         };
         Ok(Self(Arc::new(Inner {
             model: Mutex::new(model),
@@ -409,6 +419,40 @@ impl Engine {
     }
     pub fn idle(&self) -> bool {
         self.lock().running.is_empty()
+    }
+
+    pub fn auto_update(&self) -> bool {
+        let m = self.lock();
+        m.library.settings.auto_update && !m.stopping
+    }
+
+    // Test for work and block new requests under the same queue lock. A
+    // snapshot in the webview can be stale by the time the timer expires.
+    pub fn reserve_update(&self, automatic: bool) -> Result<bool> {
+        let mut m = self.lock();
+        if m.stopping
+            || (automatic && !m.library.settings.auto_update)
+            || !m.running.is_empty()
+            || !m.reviews.is_empty()
+            || !m.pending.is_empty()
+            || !m.cancelling.is_empty()
+            || m.last_browser
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(3))
+            || m.library
+                .jobs
+                .iter()
+                .any(|j| j.status.busy() || j.status == Status::Queued)
+        {
+            return Ok(false);
+        }
+        m.save()?;
+        m.stopping = true;
+        Ok(true)
+    }
+
+    pub fn release_update(&self) {
+        self.lock().stopping = false;
+        self.signal();
     }
 
     pub fn action(&self, r: Request) -> Result<()> {
@@ -567,6 +611,7 @@ impl Engine {
     pub fn browser(&self, r: Browser) -> Result<&'static str> {
         let mut m = self.lock();
         ensure!(!m.stopping, "Closing");
+        m.last_browser = Some(Instant::now());
         if !m.library.connected {
             m.library.connected = true;
             m.save()?;
@@ -806,6 +851,75 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn existing_queues_default_to_updates_and_keep_their_preferences() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let init = || Engine::new(dir.path().into(), dir.path().into(), None);
+        let engine = init()?;
+        let mut add = request("", "add", dir.path());
+        add.urls.push("https://example.org/paused.zip".into());
+        engine.action(add)?;
+        let path = dir.path().join("queue.json");
+        let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+        old["settings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("autoUpdate");
+        fs::write(&path, serde_json::to_vec(&old)?)?;
+        let engine = init()?;
+        assert!(engine.auto_update());
+        assert!(engine.snapshot().warning.is_none());
+        let mut settings = engine.snapshot().library.settings;
+        settings.auto_update = false;
+        settings.folder = dir.path().into();
+        engine.action(Request {
+            action: "settings".into(),
+            settings: Some(settings),
+            ..Default::default()
+        })?;
+        let engine = init()?;
+        assert!(!engine.auto_update());
+        assert!(!engine.reserve_update(true)?);
+        assert!(engine.reserve_update(false)?);
+        assert!(engine.action(request("", "pauseAll", dir.path())).is_err());
+        assert!(
+            engine
+                .browser(capture(&Uuid::new_v4().to_string()))
+                .is_err()
+        );
+        engine.release_update();
+        engine.action(request("", "pauseAll", dir.path()))?;
+        assert_eq!(init()?.snapshot().library.jobs[0].status, Status::Paused);
+        Ok(())
+    }
+
+    #[test]
+    fn update_waits_for_browser_work_and_downloads_and_requires_saved_state() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let engine = Engine::new(dir.path().into(), dir.path().into(), None)?;
+        let id = Uuid::new_v4().to_string();
+        engine.browser(capture(&id))?;
+        engine.lock().last_browser = None;
+        assert!(!engine.reserve_update(true)?);
+        engine.action(request(&id, "decline", dir.path()))?;
+        engine.lock().pending.insert(id.clone(), Instant::now());
+        assert!(!engine.reserve_update(false)?);
+        engine.lock().pending.clear();
+        engine.lock().running.insert(id, CancellationToken::new());
+        assert!(!engine.reserve_update(true)?);
+        engine.lock().running.clear();
+        let mut add = request("", "add", dir.path());
+        add.urls.push("https://example.org/file.zip".into());
+        engine.action(add)?;
+        engine.lock().library.jobs[0].status = Status::Queued;
+        assert!(!engine.reserve_update(true)?);
+        engine.lock().library.jobs[0].status = Status::Paused;
+        engine.lock().path = dir.path().into();
+        assert!(engine.reserve_update(true).is_err());
+        assert!(!engine.lock().stopping);
+        Ok(())
+    }
+
     #[test]
     fn review_never_leaves_a_phantom_job_and_later_survives_restart() -> Result<()> {
         let dir = tempfile::tempdir()?;

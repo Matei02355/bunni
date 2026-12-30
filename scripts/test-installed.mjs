@@ -122,6 +122,21 @@ try {
     "desktop controls",
   );
   await app.waitForSelector("#empty:not([hidden])");
+  await app.click("#settings");
+  assert.equal(await app.isChecked("#autoUpdate"), true);
+  assert.equal(
+    await app.isEnabled("#autoUpdate"),
+    true,
+    "installed build must recognize NSIS",
+  );
+  await app.locator("#autoUpdate").uncheck();
+  await app.click("#prefs .primary");
+  await until(
+    async () =>
+      JSON.parse(await readFile(join(data, "queue.json"))).settings
+        .autoUpdate === false,
+    "updater preference persistence",
+  );
   await app.click("#mini");
   await until(
     async () => await app.evaluate(() => innerWidth <= 450),

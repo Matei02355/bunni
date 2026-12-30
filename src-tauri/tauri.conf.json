@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Bunni",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "identifier": "io.github.matei02355.bunni",
   "build": { "frontendDist": "../ui" },
   "app": {
@@ -13,6 +13,14 @@
     }],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE1QTY3NEM3MEMwN0Q1QTAKUldTZzFRY014M1NtRmRlQUpPeUdna3RuWCtLVWNTMU03aUdna04yUitvL0dsR0hUK2JRaXcyTHYK",
+      "endpoints": ["https://github.com/Matei02355/bunni/releases/latest/download/latest.json"],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
     }
   },
   "bundle": {

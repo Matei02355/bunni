@@ -18,6 +18,7 @@ Run `npm run dev` to use the desktop window in development. To test browser wake
 
 - `src-tauri/src/transfer.rs` validates ranges, streams responses into one writer and saves per-range offsets. `files.rs` handles naming and collision-free publishing.
 - `src-tauri/src/queue.rs` manages scheduling, review decisions, disk state and tray actions.
+- `src-tauri/src/updates.rs` uses the [Tauri updater](https://v2.tauri.app/plugin/updater/) to fetch stable Windows x64 releases, verify the signature and signed version, and start NSIS in passive mode. The webview never supplies a URL, key, path or executable. Automatic checks run only in installed Windows release builds.
 - `src-tauri/host` builds a small Rust standard-library helper, the native messaging manifest and per-user installer hooks. The helper is compiled by `build.rs`, uses length-prefixed messages and launches only the sibling app. `src-tauri/src/bridge.rs` receives those messages through a local Windows named pipe.
 - `ui` contains static desktop assets. `extension` is the loadable Manifest V3 extension. Both work without a frontend bundler. Regenerate icons with `npm run icons` after changing `assets/bunni.svg`.
 - `extension/manifest.json` contains a fixed public key for a consistent unpacked extension ID. The corresponding origin must match `src-tauri/host/io.bunni.json`. A future store listing may need a different public key and allowed origin. Never commit signing keys.
@@ -36,4 +37,22 @@ For an x64 Windows cross-build from a Mac, install the Rust `x86_64-pc-windows-m
 npm run build -- --runner cargo-xwin --target x86_64-pc-windows-msvc --ci
 ```
 
-The cross-build output is under `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis`. To distribute, package the contents of `extension` with `manifest.json` at the archive root and publish a SHA-256 checksum for each file.
+The cross-build output is under `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis`.
+
+## Shipping an update
+
+The public key in `src-tauri/tauri.conf.json` is part of every installed client. Keep the corresponding private key off GitHub and back it up securely. The release script looks for `~/.tauri/bunni/updater.key` or `TAURI_SIGNING_PRIVATE_KEY_PATH`. For an encrypted key set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Losing the key breaks the update path for existing installations.
+
+1. Bump the stable version in `package.json`, `package-lock.json`, `extension/manifest.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`. Refresh `src-tauri/Cargo.lock` with `cargo check --manifest-path src-tauri/Cargo.toml`. Test, commit and push the release commit.
+2. Build the installer from that commit with the Windows or cross-build command above. If you use Authenticode, apply it before the updater signature. CI artifacts alone have no updater signature.
+3. Run `npm run release:prepare` locally. This signs the installer with the release version, writes the platform manifest and checksums, and packages the committed extension. The Rust updater verifies the staged assets and tests rejection of changed bytes and a mismatched version.
+4. Publish all five files together on the stable GitHub release. The feed is [latest.json](https://github.com/Matei02355/bunni/releases/latest/download/latest.json). Keep its filename and the versioned installer naming scheme intact. A prerelease does not advance this feed.
+
+```powershell
+$version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+$files = (Get-ChildItem "release/v$version" -File).FullName
+gh release create "v$version" --target (git rev-parse HEAD) --title "Bunni $version for Windows" --generate-notes --latest $files
+npm run release:verify
+```
+
+The final command uses the actual public feed and downloads the new installer as an older client would. It checks the signature and version without launching the installer, then confirms that a client already on this version will skip it.

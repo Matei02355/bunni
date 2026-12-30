@@ -1,6 +1,6 @@
 [package]
 name = "bunni"
-version = "2.0.0"
+version = "2.1.0"
 license = "MIT"
 edition = "2024"
 description = "Compact Windows download manager"
@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-notification = "2"
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls", "system-proxy"] }
 rfd = "0.17"
 open = "5"
 dirs = "6"
@@ -27,6 +28,9 @@ anyhow = "1"
 percent-encoding = "2"
 httpdate = "1"
 tempfile = "3"
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
 
 [profile.release]
 opt-level = "s"

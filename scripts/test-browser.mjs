@@ -1,9 +1,11 @@
 import { chromium } from "playwright";
-import { resolve, join } from "node:path";
-import { readFile, mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { readFile, mkdir, mkdtemp, cp, rm, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 
-const directory = resolve("extension");
+const directory = await mkdtemp(join(tmpdir(), "bunni-extension-"));
+await cp("extension", directory, { recursive: true });
 const manifest = JSON.parse(await readFile("src-tauri/host/io.bunni.json"));
 const base = manifest.allowed_origins[0];
 const context = await chromium.launchPersistentContext("", {
@@ -40,9 +42,42 @@ try {
   const out = process.env.SHOTS || "release/screens";
   await mkdir(out, { recursive: true });
   await page.locator("body").screenshot({ path: join(out, "popup.png") });
+  // --load-extension bypasses the initial UI. As in the unpacked setup,
+  // Developer mode must be on for Chromium to allow a subsequent reload.
+  await page.goto("chrome://extensions/");
+  const toggle = page.locator("extensions-toolbar #devMode");
+  if (
+    (await toggle.getAttribute("aria-pressed")) !== "true" &&
+    (await toggle.getAttribute("aria-checked")) !== "true"
+  )
+    await toggle.click();
+  await page.close();
+  const path = join(directory, "manifest.json");
+  const upgraded = JSON.parse(await readFile(path));
+  upgraded.version = "9999.0.0";
+  await writeFile(path, JSON.stringify(upgraded));
+  // Exercise an on-disk bundle upgrade in an isolated unpacked extension.
+  await worker.evaluate(async () => {
+    await chrome.storage.local.set({ review: false });
+    await chrome.alarms.create("bunni-local-update", {
+      when: Date.now() + 500,
+    });
+  });
+  const replacement = await context.waitForEvent("serviceworker", {
+    timeout: 15000,
+  });
+  assert.equal(replacement.url(), worker.url());
+  assert.deepEqual(
+    await replacement.evaluate(async () => [
+      chrome.runtime.getManifest().version,
+      (await chrome.storage.local.get("review")).review,
+    ]),
+    [upgraded.version, false],
+  );
   console.log(
-    "Chromium loaded the fixed-ID unpacked extension, worker and popup. Toggle persisted across reload.",
+    "Chromium loaded the extension, reloaded updated local files and preserved its ID and settings.",
   );
 } finally {
   await context.close();
+  await rm(directory, { recursive: true, force: true });
 }

@@ -394,6 +394,7 @@ function row(job) {
 }
 function render() {
   const { jobs, settings, reviews } = state;
+  renderUpdate();
   if ($("#details").open)
     updateDetails(jobs.find((j) => j.id === $("#details").dataset.id));
   const q = $("#query").value.trim().toLowerCase();
@@ -605,11 +606,11 @@ $("#settings").onclick = () => {
   $("#connections").value = s.connections;
   $("#notify").checked = s.notify;
   $("#tray").checked = s.tray;
+  $("#autoUpdate").checked = s.autoUpdate;
   $("#version").textContent = "Bunni " + state.version;
   present("#prefs");
 };
-$("#prefsForm").onsubmit = async (e) => {
-  e.preventDefault();
+async function savePreferences(restart = false) {
   try {
     await request("settings", {
       settings: {
@@ -618,14 +619,129 @@ $("#prefsForm").onsubmit = async (e) => {
         connections: +$("#connections").value,
         notify: $("#notify").checked,
         tray: $("#tray").checked,
+        autoUpdate: $("#autoUpdate").checked,
       },
     });
     $("#prefs").close();
-    toast("Preferences saved");
+    if (restart) await restartToUpdate(false);
+    else toast("Preferences saved");
   } catch (err) {
     report(err);
   }
+}
+$("#prefsForm").onsubmit = (e) => {
+  e.preventDefault();
+  void savePreferences();
 };
+
+let snoozed = false,
+  restarting = false,
+  restartAt,
+  updateTimer;
+function resetCountdown() {
+  restartAt = undefined;
+}
+for (const event of ["pointerdown", "keydown", "wheel", "dragover"])
+  document.addEventListener(event, resetCountdown, { passive: true });
+
+function renderUpdate() {
+  const { phase, version, percent, message } = state.update;
+  const ready = phase === "ready";
+  const occupied = state.jobs.some(busy) || state.reviews.length > 0;
+  const check = $("#checkUpdate");
+  check.disabled =
+    restarting ||
+    ["checking", "downloading", "installing", "unsupported"].includes(phase) ||
+    (ready && occupied);
+  check.textContent = ready
+    ? "Save & restart"
+    : phase === "failed"
+      ? "Retry"
+      : "Check now";
+  $("#autoUpdate").disabled = phase === "unsupported";
+  const status = $("#updateStatus");
+  status.dataset.phase = phase;
+  const label = {
+    idle: "Check for updates",
+    checking: "Checking for updates…",
+    current: "You’re up to date",
+    downloading:
+      percent == null
+        ? "Downloading update…"
+        : "Downloading update · " + percent + "%",
+    ready: occupied
+      ? "Update ready when downloads finish"
+      : "Bunni " + version + " is ready",
+    failed: message,
+    installing: "Installing update…",
+    unsupported: "Updates require the Windows installer",
+  }[phase];
+  if (status.textContent !== label) status.textContent = label;
+  const banner = $("#updateBanner");
+  banner.hidden = !ready || snoozed;
+  if (banner.hidden) {
+    clearInterval(updateTimer);
+    updateTimer = undefined;
+    resetCountdown();
+    return;
+  }
+  const title = "Bunni " + version + " is ready";
+  if ($("#updateTitle").textContent !== title)
+    $("#updateTitle").textContent = title;
+  $("#restart").disabled = occupied || restarting;
+  $("#snooze").disabled = restarting;
+  const hint = $("#restartHint");
+  if (
+    occupied ||
+    restarting ||
+    !state.settings.autoUpdate ||
+    $("dialog[open]") ||
+    !$("#menu").hidden
+  ) {
+    resetCountdown();
+    hint.textContent = restarting
+      ? "Starting installer…"
+      : occupied
+        ? "Waiting for downloads"
+        : "Restart to update";
+  } else {
+    restartAt ??= Date.now() + 60_000;
+    const seconds = Math.ceil((restartAt - Date.now()) / 1000);
+    if (seconds <= 0) void restartToUpdate(true);
+    else hint.textContent = "Restarting in " + seconds + "s";
+  }
+  updateTimer ??= setInterval(renderUpdate, 1000);
+}
+async function restartToUpdate(automatic) {
+  if (restarting) return;
+  restarting = true;
+  renderUpdate();
+  try {
+    await invoke("install_update", { automatic });
+  } catch (error) {
+    restarting = false;
+    resetCountdown();
+    report(error);
+    await refresh();
+  }
+}
+$("#checkUpdate").onclick = async () => {
+  if (state.update.phase === "ready") return savePreferences(true);
+  $("#checkUpdate").disabled = true;
+  try {
+    await invoke("check_update");
+  } catch (error) {
+    report(error);
+  } finally {
+    await refresh();
+  }
+};
+$("#snooze").onclick = () => {
+  snoozed = true;
+  renderUpdate();
+  toast("Update postponed until next launch");
+};
+$("#restart").onclick = () => restartToUpdate(false);
 
 const lines = () =>
   $("#links")

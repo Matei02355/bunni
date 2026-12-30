@@ -4,18 +4,30 @@ mod bridge;
 mod files;
 mod queue;
 mod transfer;
+mod updates;
 
-use queue::{Engine, Request, Snapshot};
+use queue::{Engine, Request};
 use std::{path::PathBuf, time::Duration};
 use tauri::{
     AppHandle, Manager, State, WindowEvent,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
+use updates::Updates;
+
+#[derive(serde::Serialize)]
+struct Snapshot {
+    #[serde(flatten)]
+    queue: queue::Snapshot,
+    update: updates::Status,
+}
 
 #[tauri::command]
-fn snapshot(engine: State<'_, Engine>) -> Snapshot {
-    engine.snapshot()
+fn snapshot(engine: State<'_, Engine>, updates: State<'_, Updates>) -> Snapshot {
+    Snapshot {
+        queue: engine.snapshot(),
+        update: updates.status(),
+    }
 }
 
 #[tauri::command]
@@ -96,6 +108,8 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(Updates::default())
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
             let extension = if cfg!(debug_assertions) {
@@ -110,6 +124,7 @@ fn main() {
             app.manage(engine.clone());
             tray(app)?;
             engine.pump();
+            updates::start(app.handle().clone());
             #[cfg(windows)]
             {
                 let queue = engine.clone();
@@ -137,7 +152,13 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![snapshot, action, choose_folder])
+        .invoke_handler(tauri::generate_handler![
+            snapshot,
+            action,
+            choose_folder,
+            updates::check_update,
+            updates::install_update
+        ])
         .run(tauri::generate_context!())
         .expect("Bunni could not start");
 }

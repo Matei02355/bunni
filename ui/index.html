@@ -75,6 +75,17 @@
       <div id="warning" hidden>
         <span></span><button data-icon="close" title="Dismiss"></button>
       </div>
+      <div id="updateBanner" hidden>
+        <span data-icon="retry"></span>
+        <div>
+          <strong id="updateTitle" role="status"></strong>
+          <small id="restartHint"></small>
+        </div>
+        <button id="snooze" class="text" title="Wait until next launch">
+          Later
+        </button>
+        <button id="restart" class="primary">Restart now</button>
+      </div>
       <div id="library">
         <div id="empty" hidden>
           <img src="leap.svg" alt="" width="210" height="140" />
@@ -197,11 +208,23 @@
               type="checkbox"
               role="switch"
           /></label>
+          <label class="setting"
+            >Update automatically when idle<input
+              id="autoUpdate"
+              type="checkbox"
+              role="switch"
+          /></label>
           <button type="button" id="manage" class="setting">
             <span data-icon="puzzle"></span>Browser extension<span
               data-icon="chevron"
             ></span>
           </button>
+          <div class="setting" id="updateRow">
+            <small id="updateStatus" role="status"></small>
+            <button type="button" id="checkUpdate" class="secondary">
+              Check now
+            </button>
+          </div>
           <p class="error" role="alert" hidden></p>
         </div>
         <div class="end">

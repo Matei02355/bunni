@@ -74,6 +74,7 @@ async fn chromium_handoff() -> Result<()> {
             concurrent: 2,
             connections: 4,
             tray: false,
+            auto_update: false,
         }),
         ..Default::default()
     })?;

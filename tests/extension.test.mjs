@@ -94,6 +94,9 @@ async function environment(overrides = {}) {
       },
     },
     runtime: {
+      getManifest: () => ({ key: "test", version: "2.9.9" }),
+      getURL: (name) => "chrome-extension://test/" + name,
+      reload: () => calls.push("reload"),
       onInstalled: events(),
       onMessage: events(),
       onStartup: events(),
@@ -123,6 +126,14 @@ async function environment(overrides = {}) {
   };
   const ctx = vm.createContext({
     chrome,
+    fetch: async (url, options) => {
+      assert.equal(url, "chrome-extension://test/manifest.json");
+      assert.equal(options.cache, "no-store");
+      return {
+        ok: true,
+        json: async () => ({ key: "test", ...overrides.disk }),
+      };
+    },
     console,
     URL,
     crypto: { randomUUID },
@@ -133,6 +144,27 @@ async function environment(overrides = {}) {
   await step();
   return { ctx, item, calls, messages, stored, run: () => ctx.handoff(item) };
 }
+
+test("the bundled extension reloads only newer local versions with the same ID while idle", async () => {
+  for (const disk of [
+    { version: "2.9.9" },
+    { version: "2.9.8" },
+    { version: "2.10.0", key: "other" },
+    { version: "broken" },
+    { version: "2.10.0" },
+  ]) {
+    const env = await environment({ disk });
+    env.stored["capture:37"] = {};
+    await env.ctx.refreshBundle();
+    assert.deepEqual(env.calls, []);
+    delete env.stored["capture:37"];
+    await env.ctx.refreshBundle();
+    assert.deepEqual(
+      env.calls,
+      disk.version === "2.10.0" && !disk.key ? ["reload"] : [],
+    );
+  }
+});
 
 test("original remains paused until accepted, filename stays local to the download", async () => {
   const env = await environment();

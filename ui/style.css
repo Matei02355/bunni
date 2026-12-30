@@ -314,6 +314,31 @@ nav [data-filter="failed"] b {
   justify-content: space-between;
   overflow-wrap: anywhere;
 }
+#updateBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 9px var(--space);
+  color: var(--lime);
+  background: #222b1b;
+}
+#updateBanner > div {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  font-size: 12.5px;
+}
+#updateBanner small {
+  color: #b6c4a8;
+  font-variant-numeric: tabular-nums;
+}
+#updateBanner button,
+#checkUpdate {
+  min-height: 29px;
+  font-size: 12px;
+  padding-inline: 10px;
+}
 #library {
   flex: 1;
   min-height: 0;
@@ -714,7 +739,25 @@ textarea:focus,
   width: 100%;
   justify-content: flex-start;
   border-radius: 0;
-  margin-bottom: -9px;
+}
+#updateRow {
+  cursor: default;
+  gap: 8px;
+  height: auto;
+  padding-top: 12px;
+  line-height: 1.4;
+}
+#updateStatus[data-phase="failed"] {
+  color: var(--danger);
+}
+#updateStatus[data-phase="ready"] {
+  color: var(--lime);
+}
+#prefs .fields {
+  padding-bottom: 14px;
+}
+#prefs .setting:not(#updateRow) {
+  height: 40px;
 }
 #manage:hover {
   color: var(--lime);
