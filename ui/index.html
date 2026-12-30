@@ -260,6 +260,41 @@
         </button>
       </div>
     </dialog>
+    <dialog id="details">
+      <div class="head">
+        <h2>Download details</h2>
+        <button
+          class="tool"
+          data-dismiss
+          title="Close"
+          data-icon="close"
+        ></button>
+      </div>
+      <div class="fields">
+        <strong id="detailName"></strong>
+        <dl>
+          <dt>Status</dt>
+          <dd id="detailStatus"></dd>
+          <dt>Source</dt>
+          <dd id="detailHost"></dd>
+          <dt>Folder</dt>
+          <dd id="detailFolder"></dd>
+          <dt>Transferred</dt>
+          <dd id="detailSize"></dd>
+        </dl>
+        <p id="detailError" hidden></p>
+        <div id="parts"></div>
+        <p class="error" role="alert" hidden></p>
+      </div>
+      <div class="end">
+        <button class="secondary" id="detailCopy">
+          <span data-icon="copy"></span>Copy link
+        </button>
+        <button class="primary" id="detailShow">
+          <span data-icon="folder"></span>Open folder
+        </button>
+      </div>
+    </dialog>
     <dialog id="confirm">
       <div class="head">
         <h2></h2>

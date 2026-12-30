@@ -1,5 +1,57 @@
-# Bunni for Windows
+<p align="center"><img src="assets/bunni.svg" width="82" alt=""></p>
+<h1 align="center">Bunni</h1>
+<p align="center">A compact download manager for Windows 10 and 11 x64, built in Rust.</p>
+<p align="center"><a href="https://github.com/Matei02355/bunni/releases/latest">Download for Windows</a> · <a href="#connect-chrome-or-edge">Browser setup</a> · <a href="docs/BUILD.md">Build and test</a></p>
 
-A compact Rust and Tauri download manager with a native messaging host for Chrome and Edge. This is a new Windows implementation of [Bunni Download Manager](https://github.com/Matei02355/bunni-download-manager). The original project and release history are unchanged.
+<p align="center"><img src="docs/queue.png" alt="Bunni showing two active transfers, a paused audio file and completed downloads" width="660"></p>
+<p align="center"><sub>Example queue with simulated transfers. Speeds are illustrative.</sub></p>
 
-Run the engine and queue tests with `cargo test --locked --manifest-path src-tauri/Cargo.toml`.
+## Install
+
+1. Download **Bunni-Setup-2.0.0-x64.exe** from [Releases](https://github.com/Matei02355/bunni/releases/latest) and run it. The installer includes the app, the native messaging helper and the extension. It can download Microsoft WebView2 if missing.
+2. Launch **Bunni**. Paste links with **Ctrl+V**, drop a link into the window or click **Add link**.
+3. For automatic browser capture, follow the one-time setup below.
+
+This build is unsigned. Windows may show an unknown-publisher warning. Compare the installer against the published `SHA256SUMS.txt` with `Get-FileHash` in PowerShell.
+
+## Connect Chrome or Edge
+
+1. In Bunni click **Connect your browser** or the bottom-left browser button, then **Copy folder path**.
+2. Go to `chrome://extensions` or `edge://extensions`. Disable the old Bunni extension if present.
+3. Enable **Developer mode**, choose **Load unpacked**, paste the folder path into the folder picker and select it. Keep the extension in that folder.
+
+The standalone ZIP is an alternative copy of the bundled extension. Extract it to a permanent folder before selecting it. Load just one copy. There is no store listing for this build. [Chrome's Windows installation rules](https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions) require a store listing for normal external distribution.
+
+**Catch downloads** and **Ask before starting** are on by default. A browser download opens Bunni on demand. Pick **Download** to start, **Later** to keep a paused job or **Use browser** to return the original. Turn off **Ask before starting** in the extension popup for automatic transfers to your default folder. Right-click a link, image, audio file or video for a manual download.
+
+<p align="center"><img src="docs/compact.png" alt="Compact Bunni window" width="395"> &nbsp; <img src="docs/review.png" alt="Review the filename and destination before downloading" width="320"></p>
+
+## Everyday controls
+
+| Action | How |
+| --- | --- |
+| Add one or several files | **Ctrl+N** or paste up to 100 links, one per line |
+| Find a transfer | **Ctrl+F**, then enter a filename or host |
+| Switch to a 440 × 400 window | **Ctrl+M** |
+| See file parts, destination or full error | Click the file icon or name |
+| Keep active transfers running in the tray | Close the window with **Keep downloading when closed** enabled |
+| Pause, resume or quit from the tray | Right-click the Bunni icon |
+| Change folders, parallelism and notifications | **Ctrl+,** or the gear |
+| Clear completed entries | Queue options → **Clear completed**. Files stay on disk. |
+
+## How transfers work
+
+- Bunni uses up to eight connections per file and one to four simultaneous downloads. It checks server responses and uses a single stream when ranges cannot be validated.
+- Files download directly into a single partial file on the destination drive. Progress is checkpointed under `.bunni-parts`. Resuming requires valid byte ranges and a matching strong ETag or Last-Modified date. Other transfers restart from byte zero.
+- Temporary network errors and rate limits get bounded retries. The app checks expected sizes and rejects unexpected HTML responses. A second file with the same name receives a numbered suffix.
+- The extension connects over [native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The Windows installer registers a helper for the current user. No account, listening HTTP port, cookie permission or site-specific setup is needed.
+- Direct HTTP and HTTPS files work across sites. The browser handles private downloads, browser-generated blobs, downloads already finished before capture and downloads flagged by its safety controls. If the server requires a session or refuses the independent request before handoff, the extension restores the browser download. **Later** deliberately transfers responsibility to Bunni before a network check, so a saved link can expire.
+- The desktop queue keeps source URLs, including any query strings, and destinations locally in `%LOCALAPPDATA%\io.github.matei02355.bunni\queue.json`. Treat it as private. The extension stores preferences and recovery IDs. It does not collect cookies or send data to a Bunni service.
+
+## Moving from the previous Bunni
+
+This Windows app uses a separate queue and extension ID. Finish old partial transfers in [the previous app](https://github.com/Matei02355/bunni-download-manager) before switching. There is no automatic queue migration. The old project remains available for Linux users.
+
+If the extension cannot find the app, confirm that both are installed for the same Windows account. Run the current installer again to repair the native messaging registration, then reload the extension. If a link is short-lived or requires a login, choose **Use browser** on the next attempt.
+
+[MIT license](LICENSE) · [Inter font license](ui/inter-license.txt)

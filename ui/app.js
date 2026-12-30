@@ -214,12 +214,26 @@ function itemMenu(btn, job) {
   if (done)
     entries.push(["external", "Open file", () => doAction("open", job.id)]);
   entries.push(
+    ["file", "Download details", () => details(job)],
     ["folder", "Open folder", () => doAction("folder", job.id)],
     ["copy", "Copy source link", () => copy(job.url)],
   );
-  if (busy(job))
+  if (busy(job)) {
     entries.push(["pause", "Pause download", () => doAction("pause", job.id)]);
-  else
+    entries.push([
+      "trash",
+      "Cancel download",
+      () =>
+        confirmAction(
+          "Cancel download?",
+          "This stops the transfer and removes its partial data. Choose Pause to keep your progress instead.",
+          "Stop and remove",
+          "remove",
+          job.id,
+        ),
+      true,
+    ]);
+  } else
     entries.push([
       "trash",
       "Remove from queue",
@@ -237,17 +251,68 @@ function itemMenu(btn, job) {
     ]);
   showMenu(btn, entries);
 }
+function details(job) {
+  $("#details").dataset.id = job.id;
+  $("#detailCopy").onclick = (e) => copy(job.url, e.currentTarget);
+  $("#detailShow").onclick = () => doAction("folder", job.id);
+  updateDetails(job);
+  present("#details");
+}
+function updateDetails(job) {
+  if (!job) return $("#details").close();
+  $("#detailName").textContent = job.name;
+  $("#detailStatus").textContent =
+    job.status === "downloading"
+      ? "Downloading · " + dataSize(job.speed) + "/s"
+      : statuses[job.status] || job.status;
+  $("#detailHost").textContent = new URL(job.url).hostname;
+  $("#detailFolder").textContent = job.folder;
+  $("#detailSize").textContent =
+    dataSize(job.received) +
+    (job.total != null ? " of " + dataSize(job.total) : "");
+  $("#detailError").hidden = !job.error;
+  $("#detailError").textContent = job.error || "";
+  const parts = $("#parts");
+  parts.replaceChildren();
+  if (job.parts?.length > 1) {
+    const title = document.createElement("small");
+    title.textContent = job.parts.length + " file parts";
+    parts.append(title);
+    for (const [received, total] of job.parts) {
+      const progress = document.createElement("progress");
+      progress.max = total;
+      progress.value = received;
+      const line = document.createElement("div");
+      line.append(progress, Math.floor((100 * received) / total) + "%");
+      parts.append(line);
+    }
+  }
+}
 function row(job) {
   let n = rowNodes.get(job.id);
+  // Avoid rebuilding completed history on each live transfer update.
+  if (
+    n &&
+    !busy(job) &&
+    n.classList.contains(job.status) &&
+    n.dataset.name === job.name &&
+    n.dataset.received === String(job.received) &&
+    n.dataset.error === String(job.error)
+  )
+    return n;
   if (!n) {
     n = document.createElement("article");
     n.innerHTML =
-      '<div class="file"></div><div class="info"><div class="details"><span class="filename"></span><span class="percent"></span></div><div class="meter" role="progressbar" aria-label="Download progress"><div></div></div><div class="meta"></div></div><div class="controls"><button class="quick"></button><button class="reveal"></button><button class="more" aria-haspopup="menu"></button></div>';
+      '<button class="file" title="Download details" aria-label="Download details"></button><div class="info"><div class="details"><button class="filename"></button><span class="percent"></span></div><div class="meter" role="progressbar" aria-label="Download progress"><div></div></div><div class="meta"></div></div><div class="controls"><button class="quick"></button><button class="reveal"></button><button class="more" aria-haspopup="menu"></button></div>';
     rowNodes.set(job.id, n);
   }
   const el = (s) => n.querySelector(s);
   n.className = "row " + job.status;
+  n.dataset.name = job.name;
+  n.dataset.received = String(job.received);
+  n.dataset.error = String(job.error);
   const file = el(".file");
+  file.onclick = el(".filename").onclick = () => details(job);
   if (file.dataset.name !== job.name) {
     const [type, tint] = fileType(job.name);
     file.innerHTML = icon(type);
@@ -329,6 +394,8 @@ function row(job) {
 }
 function render() {
   const { jobs, settings, reviews } = state;
+  if ($("#details").open)
+    updateDetails(jobs.find((j) => j.id === $("#details").dataset.id));
   const q = $("#query").value.trim().toLowerCase();
   const paused = jobs.some((j) => j.status === "paused"),
     active = jobs.some(busy);
@@ -386,7 +453,10 @@ function render() {
   $("#noResults h2").textContent = q
     ? "No matching downloads"
     : "Nothing in this view";
-  $("#browser").classList.toggle("linked", state.connected);
+  $("#browser").classList.toggle("linked", Boolean(state.connected));
+  $("#browser").title = state.connected
+    ? "An extension has linked to this app. Click for setup."
+    : "Connect Chrome or Edge";
   $("#browser span").textContent = state.connected
     ? "Browser linked"
     : "Browser setup";
@@ -419,6 +489,7 @@ function animateStats() {
   historyPoints.push(value);
   if (historyPoints.length > 36) historyPoints.shift();
   const max = Math.max(...historyPoints, 1);
+  $("#graph").style.opacity = max === 1 ? "0" : "1";
   $("#graph").setAttribute(
     "d",
     "M0,19 " +
@@ -589,6 +660,17 @@ function showAdd(value = "", review = null) {
   $(review ? "#name" : "#links").focus();
 }
 $("#links").oninput = updateAdd;
+$("#newForm").addEventListener("keydown", (e) => {
+  if (
+    e.key === "Enter" &&
+    !e.isComposing &&
+    (e.target === $("#name") ||
+      (e.target === $("#links") && (e.ctrlKey || e.metaKey)))
+  ) {
+    e.preventDefault();
+    $("#new button[value=start]").click();
+  }
+});
 $("#add").onclick = () => showAdd();
 $("#newForm").onsubmit = async (e) => {
   e.preventDefault();

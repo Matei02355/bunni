@@ -1005,3 +1005,78 @@ strong {
     transition: none !important;
   }
 }
+.filename {
+  display: block;
+  text-align: left;
+  border-radius: 3px;
+  line-height: 1.35;
+}
+.filename:hover {
+  color: var(--lime);
+}
+.file:hover {
+  filter: brightness(1.25);
+}
+#detailName {
+  display: block;
+  overflow-wrap: anywhere;
+  user-select: text;
+  line-height: 1.5;
+  font-size: 14px;
+}
+#details dl {
+  display: grid;
+  grid-template-columns: 94px minmax(0, 1fr);
+  gap: 10px 6px;
+  margin: 17px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+#details dt {
+  color: var(--sub);
+}
+#details dd {
+  margin: 0;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+#detailStatus {
+  color: var(--lime);
+}
+#detailError {
+  margin-top: 16px;
+  color: var(--danger);
+}
+#parts:not(:empty) {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#parts div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--sub);
+  padding-top: 6px;
+}
+#parts progress {
+  appearance: none;
+  display: block;
+  width: calc(100% - 40px);
+  height: 5px;
+  border: none;
+  border-radius: 4px;
+  overflow: hidden;
+}
+#parts progress::-webkit-progress-bar {
+  background: #36393d;
+}
+#parts progress::-webkit-progress-value {
+  background: var(--lime);
+  border-radius: 4px;
+}
+#graph {
+  opacity: 0;
+}

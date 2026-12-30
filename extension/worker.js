@@ -93,6 +93,17 @@ function eligible(item) {
   );
 }
 
+function suggestedName(path) {
+  const name = (path || "").split(/[/\\]/).pop().slice(0, 512);
+  // Chromium can expose its temporary GUID before the final name is known.
+  if (
+    /\.crdownload$/i.test(name) ||
+    /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(name)
+  )
+    return "";
+  return name;
+}
+
 async function current(id) {
   return (await chrome.downloads.search({ id }))[0];
 }
@@ -183,7 +194,7 @@ async function handoff(item) {
       action: "capture",
       id: record.id,
       url: web(paused.finalUrl || paused.url),
-      name: (paused.filename || "").split(/[/\\]/).pop().slice(0, 512),
+      name: suggestedName(paused.filename),
       size: paused.totalBytes > 0 ? paused.totalBytes : null,
       browser: true,
       automatic: !options.review,

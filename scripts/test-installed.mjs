@@ -21,7 +21,10 @@ const downloads = join(process.env.USERPROFILE, "Downloads");
 const file = join(downloads, name);
 const requests = [];
 const server = createServer((req, res) => {
-  if (req.url === "/") return res.writeHead(200, {"Content-Type":"text/html"}).end('<a href="/file.zip">Download</a>');
+  if (req.url === "/")
+    return res
+      .writeHead(200, { "Content-Type": "text/html" })
+      .end('<a href="/file.zip">Download</a>');
   if (req.url !== "/file.zip") return res.writeHead(404).end();
   const native = req.headers["user-agent"]?.startsWith("Bunni/");
   requests.push([native, req.headers.range]);

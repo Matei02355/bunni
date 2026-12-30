@@ -241,3 +241,11 @@ test("interrupted browser handoff before a capture ID was sent restores the paus
   assert.deepEqual(env.calls, ["resume"]);
   assert.deepEqual(env.stored, {});
 });
+
+test("the browser's temporary GUID does not hide the server filename", async () => {
+  for (const filename of ["Unconfirmed 1234.crdownload", randomUUID()]) {
+    const env = await environment({ item: { filename } });
+    await env.run();
+    assert.equal(env.messages.find((m) => m.action === "capture").name, "");
+  }
+});

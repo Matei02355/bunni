@@ -122,6 +122,8 @@ try {
         18.3,
       ),
     ];
+    const active = demo.jobs.at(-1);
+    active.parts = [82, 71, 66, 65, 60, 67].map((n) => [n, 100]);
     historyPoints.push(
       4,
       8,
@@ -164,7 +166,16 @@ try {
     changed();
   });
   await page.waitForSelector(".row.done");
+  await page.setViewportSize({ width: 660, height: 620 });
   await shot("queue");
+  await page.locator(".row").first().locator(".filename").click();
+  assert.equal(await page.locator("#parts progress").count(), 6);
+  await shot("details");
+  await page.keyboard.press("Escape");
+  await page.locator(".row").first().locator(".more").click();
+  await page.getByText("Cancel download", { exact: true }).click();
+  await page.waitForSelector("#confirm[open]");
+  await page.keyboard.press("Escape");
   await page.click("#search");
   await page.fill("#query", "blend");
   assert.equal(await page.locator(".row").count(), 1);

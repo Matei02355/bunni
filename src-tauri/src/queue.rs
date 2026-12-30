@@ -5,7 +5,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
@@ -79,9 +79,13 @@ struct Job {
     error: Option<String>,
     accepted: bool,
     #[serde(default)]
+    browser: bool,
+    #[serde(default)]
     speed: u64,
     #[serde(default)]
     connections: usize,
+    #[serde(default)]
+    parts: Vec<[u64; 2]>,
     #[serde(default)]
     retry: Option<u64>,
 }
@@ -113,9 +117,11 @@ impl Job {
                 Status::Queued
             },
             accepted: !browser || paused,
+            browser,
             error: None,
             speed: 0,
             connections: 0,
+            parts: Vec::new(),
             retry: None,
         })
     }
@@ -144,16 +150,35 @@ struct Library {
     settings: Settings,
     jobs: Vec<Job>,
     connected: bool,
+    // Completing, then immediately clearing the list, must not give Chrome
+    // permission to start its copy again. Retain only the last 256 opaque IDs.
+    #[serde(default)]
+    receipts: Vec<String>,
 }
 
 impl Library {
+    fn remove_where(&mut self, remove: impl Fn(&Job) -> bool) {
+        self.jobs.retain(|job| {
+            if !remove(job) {
+                return true;
+            }
+            if job.browser && job.accepted {
+                self.receipts.push(job.id.clone());
+            }
+            false
+        });
+        if self.receipts.len() > 256 {
+            self.receipts.drain(..self.receipts.len() - 256);
+        }
+    }
+
     fn restore(path: &Path) -> Result<Self> {
         let mut library: Self = serde_json::from_slice(&fs::read(path)?)?;
         library.jobs.retain(|job| {
             Uuid::parse_str(&job.id).is_ok()
                 && job.accepted
                 && job.folder.is_absolute()
-                && files::filename(&job.name) == job.name
+                && files::valid_saved_name(&job.name)
                 && files::parse_url(&job.url).is_ok()
         });
         library.settings.concurrent = library.settings.concurrent.clamp(1, 4);
@@ -182,6 +207,8 @@ pub struct Review {
     size: Option<u64>,
     browser: bool,
     #[serde(skip)]
+    suggested: bool,
+    #[serde(skip)]
     created: Instant,
 }
 
@@ -200,6 +227,7 @@ struct Model {
     reviews: Vec<Review>,
     running: HashMap<String, CancellationToken>,
     pending: HashMap<String, Instant>,
+    cancelling: HashSet<String>,
     stopping: bool,
     warning: Option<String>,
     path: PathBuf,
@@ -233,7 +261,9 @@ impl Model {
     }
 
     fn decision(&self, id: &str) -> &'static str {
-        if self.library.jobs.iter().any(|j| j.id == id && j.accepted) {
+        if self.library.jobs.iter().any(|j| j.id == id && j.accepted)
+            || self.library.receipts.iter().any(|prior| prior == id)
+        {
             "accepted"
         } else if self.reviews.iter().any(|r| r.id == id) || self.pending.contains_key(id) {
             "pending"
@@ -267,6 +297,7 @@ pub struct Request {
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+#[cfg(any(windows, test))]
 pub struct Browser {
     pub action: String,
     pub id: String,
@@ -308,12 +339,14 @@ impl Engine {
             },
             jobs: vec![],
             connected: false,
+            receipts: vec![],
         });
         let model = Model {
             library,
             reviews: vec![],
             running: HashMap::new(),
             pending: HashMap::new(),
+            cancelling: HashSet::new(),
             path,
             warning,
             stopping: false,
@@ -343,6 +376,7 @@ impl Engine {
             let _ = app.emit("change", ());
         }
     }
+    #[cfg(windows)]
     pub fn alert(&self, text: String) {
         self.lock().warning = Some(text);
         self.signal();
@@ -382,6 +416,7 @@ impl Engine {
         ensure!(!m.stopping, "Bunni is closing.");
         let backup = m.library.clone();
         let mut review_id = None;
+        let mut cancel = None;
         match r.action.as_str() {
             "settings" => {
                 let settings = r.settings.context("Missing preferences.")?;
@@ -430,7 +465,7 @@ impl Engine {
                 let job = Job::new(
                     review.id.clone(),
                     &review.url,
-                    Some(name),
+                    (review.suggested || name != review.name).then_some(name),
                     folder,
                     review.size,
                     r.paused,
@@ -469,12 +504,19 @@ impl Engine {
                 }
             }
             "remove" => {
-                ensure!(!m.running.contains_key(&r.id), "Pause the download first.");
-                let job = m.find(&r.id)?;
-                files::discard(&job.folder, &job.id)?;
-                m.library.jobs.retain(|job| job.id != r.id);
+                if let Some(token) = m.running.get(&r.id).cloned() {
+                    let job = m.find(&r.id)?;
+                    job.quiet(Status::Stopping);
+                    job.accepted = true;
+                    cancel = Some(token);
+                } else {
+                    let job = m.find(&r.id)?;
+                    files::discard(&job.folder, &job.id)?;
+                    job.accepted = true;
+                    m.library.remove_where(|job| job.id == r.id);
+                }
             }
-            "clear" => m.library.jobs.retain(|j| j.status != Status::Done),
+            "clear" => m.library.remove_where(|j| j.status == Status::Done),
             "dismiss" => m.warning = None,
             "extension" => return Ok(open::that(&self.0.extension)?),
             "folder" => {
@@ -501,6 +543,14 @@ impl Engine {
             m.library = backup;
             return Err(e);
         }
+        if let Some(token) = cancel {
+            m.cancelling.insert(r.id.clone());
+            token.cancel();
+        }
+        if r.action == "pause" || r.action == "pauseAll" || r.action == "remove" {
+            m.pending
+                .retain(|id, _| r.action != "pauseAll" && *id != r.id);
+        }
         if let Some(id) = review_id {
             m.reviews.retain(|review| review.id != id);
             if m.decision(&id) != "accepted" {
@@ -513,6 +563,7 @@ impl Engine {
         Ok(())
     }
 
+    #[cfg(any(windows, test))]
     pub fn browser(&self, r: Browser) -> Result<&'static str> {
         let mut m = self.lock();
         ensure!(!m.stopping, "Closing");
@@ -577,6 +628,7 @@ impl Engine {
                         name,
                         size,
                         browser: r.browser,
+                        suggested: !r.name.is_empty(),
                         created: Instant::now(),
                     });
                 }
@@ -666,6 +718,7 @@ impl Engine {
         job.speed = p.speed;
         job.retry = p.retry;
         job.connections = p.connections;
+        job.parts = p.parts;
         job.total = p.total;
         if pending && p.received > 0 && p.retry.is_none() {
             // The browser still owns its paused original until the first body
@@ -688,6 +741,7 @@ impl Engine {
         let mut m = self.lock();
         m.running.remove(id);
         m.pending.remove(id);
+        let cancelled = m.cancelling.remove(id);
         let notify = m.library.settings.notify;
         let mut notification = None;
         if let Ok(job) = m.find(id) {
@@ -697,6 +751,7 @@ impl Engine {
                     job.accepted = true;
                     job.total = Some(len);
                     job.received = len;
+                    job.parts.clear();
                     job.name = name;
                     if notify {
                         notification = Some(job.name.clone());
@@ -708,9 +763,11 @@ impl Engine {
                     job.error = Some(error.to_string());
                 }
             }
-            if !job.accepted {
-                let _ = files::discard(&job.folder, id);
-                m.library.jobs.retain(|job| job.id != id);
+            if !job.accepted || (cancelled && job.status != Status::Done) {
+                if let Err(e) = files::discard(&job.folder, id) {
+                    m.warning = Some(format!("Could not remove partial data. {e}"));
+                }
+                m.library.remove_where(|job| job.id == id);
             }
         }
         let _ = m.save();
@@ -776,6 +833,7 @@ mod tests {
         assert_eq!(restarted.snapshot().library.jobs[0].status, Status::Paused);
         restarted.action(request(&id, "remove", dir.path()))?;
         assert!(init()?.snapshot().library.jobs.is_empty());
+        assert_eq!(init()?.lock().decision(&id), "accepted");
         Ok(())
     }
 
@@ -793,6 +851,68 @@ mod tests {
         r.settings = Some(settings);
         assert!(engine.action(r).is_err());
         assert_eq!(engine.snapshot().library.settings.connections, 6);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cancellation_waits_for_the_writer_and_does_not_restore_a_duplicate() -> Result<()> {
+        use tokio::{
+            io::{AsyncReadExt, AsyncWriteExt},
+            net::TcpListener,
+            time::{sleep, timeout},
+        };
+        let dir = tempfile::tempdir()?;
+        let engine = Engine::new(dir.path().into(), dir.path().into(), None)?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let id = Uuid::new_v4().to_string();
+        let mut item = capture(&id);
+        item.url = format!("http://{}/waiting.zip", listener.local_addr()?);
+        assert_eq!(engine.browser(item)?, "pending");
+        let mut start = request(&id, "accept", dir.path());
+        start.paused = false;
+        engine.action(start)?;
+        let (mut client, _) = timeout(Duration::from_secs(5), listener.accept()).await??;
+        let mut request_bytes = Vec::new();
+        while !request_bytes.ends_with(b"\r\n\r\n") {
+            request_bytes.push(client.read_u8().await?);
+        }
+        client
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 50000\r\n\r\n")
+            .await?;
+        assert_eq!(engine.lock().decision(&id), "pending");
+        client.write_all(b"partial bytes").await?;
+        timeout(Duration::from_secs(5), async {
+            while engine.lock().decision(&id) != "accepted" {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        let (part, meta) = files::work_files(dir.path(), &id);
+        assert_eq!(fs::read(&part)?, b"partial bytes");
+        engine.action(request(&id, "remove", dir.path()))?;
+        timeout(Duration::from_secs(5), async {
+            while !engine.idle() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        assert!(engine.snapshot().library.jobs.is_empty());
+        assert_eq!(engine.lock().decision(&id), "accepted");
+        assert!(!part.exists() && !meta.exists() && !dir.path().join("waiting.zip").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn stale_reviews_disappear_and_cannot_be_accepted() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let engine = Engine::new(dir.path().into(), dir.path().into(), None)?;
+        let id = Uuid::new_v4().to_string();
+        engine.browser(capture(&id))?;
+        engine.lock().reviews[0].created -= Duration::from_secs(181);
+        engine.expire();
+        assert!(engine.snapshot().reviews.is_empty());
+        assert_eq!(engine.lock().decision(&id), "browser");
+        assert!(engine.action(request(&id, "accept", dir.path())).is_err());
         Ok(())
     }
 }

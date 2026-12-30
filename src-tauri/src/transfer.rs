@@ -35,6 +35,7 @@ pub struct Progress {
     pub received: u64,
     pub speed: u64,
     pub connections: usize,
+    pub parts: Vec<[u64; 2]>,
     pub retry: Option<u64>,
 }
 
@@ -381,6 +382,7 @@ impl Task {
                 .attempt(client, token, &part, &meta, &mut |info| {
                     progress(Progress {
                         name: info.name.clone(),
+                        parts: info.parts.clone(),
                         ..info
                     });
                     last = info;
@@ -396,6 +398,7 @@ impl Task {
                         retry: Some(delay),
                         speed: 0,
                         name: last.name.clone(),
+                        parts: last.parts.clone(),
                         ..last
                     });
                     task.connections = 1;
@@ -503,6 +506,11 @@ impl Plan {
                 file.seek(SeekFrom::Start(span.next)).await?;
             }
             file.write_all(&chunk).await?;
+            if first {
+                // Surface asynchronous disk write failures before telling the
+                // browser to relinquish its paused download.
+                file.flush().await?;
+            }
             span.next += chunk.len() as u64;
             cursor = span.next;
             if first || tick.elapsed() >= Duration::from_millis(300) {
@@ -518,6 +526,21 @@ impl Plan {
                     received,
                     speed,
                     connections,
+                    parts: self
+                        .data
+                        .spans
+                        .iter()
+                        .map(|s| {
+                            [
+                                s.next - s.start,
+                                if self.total.is_none() {
+                                    0
+                                } else {
+                                    s.end - s.start
+                                },
+                            ]
+                        })
+                        .collect(),
                     retry: None,
                 });
                 prior = received;

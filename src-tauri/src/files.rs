@@ -22,7 +22,7 @@ pub fn parse_url(raw: &str) -> Result<Url> {
     Ok(url)
 }
 
-pub fn filename(raw: &str) -> String {
+fn clean_name(raw: &str) -> String {
     let cleaned: String = raw
         .rsplit(['/', '\\'])
         .next()
@@ -56,6 +56,16 @@ pub fn filename(raw: &str) -> String {
     }) {
         name.insert(0, '_');
     }
+    name
+}
+
+pub fn valid_saved_name(name: &str) -> bool {
+    // Numbered collision suffixes may take a published name past the input limit.
+    name.len() <= 200 && clean_name(name) == name
+}
+
+pub fn filename(raw: &str) -> String {
+    let mut name = clean_name(raw);
     if name.len() > 180 {
         let suffix = name
             .rfind('.')
@@ -68,7 +78,7 @@ pub fn filename(raw: &str) -> String {
             suffix
         );
     }
-    name
+    clean_name(&name)
 }
 
 pub fn url_name(url: &Url) -> String {
