@@ -18,6 +18,7 @@ Run `npm run dev` to use the desktop window in development. To test browser wake
 
 - `src-tauri/src/transfer.rs` validates ranges, streams responses into one writer and saves per-range offsets. `files.rs` handles naming and collision-free publishing.
 - `src-tauri/src/queue.rs` manages scheduling, review decisions, disk state and tray actions.
+- `src-tauri/host/install.nsh` registers Bunni in the current user's [Windows Run key](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys) with the fixed `--tray` argument. The installer remembers its original command so a subsequent update can distinguish an opt-out from a new install. `src-tauri/src/startup.rs` reads and changes only the installed Bunni entry. The Tauri window begins hidden. An explicit launch or tray click restores it.
 - `src-tauri/src/updates.rs` uses the [Tauri updater](https://v2.tauri.app/plugin/updater/) to fetch stable Windows x64 releases, verify the signature and signed version, and start NSIS in passive mode. The webview never supplies a URL, key, path or executable. Automatic checks run only in installed Windows release builds.
 - `src-tauri/host` builds a small Rust standard-library helper, the native messaging manifest and per-user installer hooks. The helper is compiled by `build.rs`, uses length-prefixed messages and launches only the sibling app. `src-tauri/src/bridge.rs` receives those messages through a local Windows named pipe.
 - `ui` contains static desktop assets. `extension` is the loadable Manifest V3 extension. Both work without a frontend bundler. Regenerate icons with `npm run icons` after changing `assets/bunni.svg`.
@@ -29,7 +30,7 @@ The Node tests cover extension decisions and recovery. The Rust suite uses local
 
 On macOS, `npm run test:handoff` runs the Chromium extension and native host against the Rust engine, using a temporary Unix socket for the test. It checks the contents of both the segmented file and the browser fallback. This test is run separately from the Rust unit tests because it needs a browser and Node.
 
-The [Windows workflow](../.github/workflows/windows.yml) includes an installed-app smoke test in a disposable Windows runner. It checks the per-user registry entries, loads the bundled extension in Chromium, drives the actual WebView2 controls, downloads a local fixture, compares bytes and verifies that the browser's paused copy is cleared. The test only enables WebView2 debugging within the CI process tree.
+The [Windows workflow](../.github/workflows/windows.yml) includes an installed-app smoke test in a disposable Windows runner. It checks the per-user startup command, launches the app in tray mode, checks for a hidden window, then reopens it via Chromium and a normal launch. It drives WebView2, checks downloaded bytes and browser cleanup, and confirms that running the installer with `/UPDATE` respects an opt-out. The test only enables WebView2 debugging within the CI process tree.
 
 For an x64 Windows cross-build from a Mac, install the Rust `x86_64-pc-windows-msvc` target, LLVM tools, LLD, `cargo-xwin` and NSIS. Follow the [Tauri cross-compilation notes](https://v2.tauri.app/distribute/windows-installer/#cross-compiling-limitations-and-caveats).
 

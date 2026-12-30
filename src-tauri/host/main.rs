@@ -57,6 +57,7 @@ fn exchange(bytes: &[u8]) -> io::Result<Vec<u8>> {
         if !launched && start.elapsed() > Duration::from_millis(100) {
             let mut command = Command::new(&app);
             command
+                .arg("--tray")
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());

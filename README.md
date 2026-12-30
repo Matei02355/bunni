@@ -8,13 +8,21 @@
 
 ## Install
 
-1. Download **Bunni-Setup-2.1.0-x64.exe** from [Releases](https://github.com/Matei02355/bunni/releases/latest) and run it. The installer includes the app, the native messaging helper and the extension. It can download Microsoft WebView2 if missing.
+1. Download **Bunni-Setup-2.2.0-x64.exe** from [Releases](https://github.com/Matei02355/bunni/releases/latest) and run it. The installer includes the app, the native messaging helper and the extension. It can download Microsoft WebView2 if missing.
 2. Launch **Bunni**. Paste links with **Ctrl+V**, drop a link into the window or click **Add link**.
 3. For automatic browser capture, follow the one-time setup below.
 
 Windows may show an unknown-publisher warning because the installer has no Authenticode certificate. Compare the initial installer with `SHA256SUMS.txt` using `Get-FileHash` in PowerShell. Bunni verifies subsequent updates with a separate signing key.
 
+## Start in the system tray
+
+Starting with 2.2.0, Bunni starts when you sign in to Windows. It goes straight to the system tray by the clock, with no window or taskbar button. Check the **↑** menu if Windows hides the icon. Click the rabbit or open Bunni from Start to show the window. Right-click the rabbit and choose **Quit Bunni** to exit.
+
+**Preferences → Start in the tray with Windows** controls sign-in startup for your Windows account. **Minimize and close to tray** controls what the window buttons do. Both are on by default. Automatic updates preserve your choices. Browser downloads that need your approval still open the review window.
+
 ## Automatic updates
+
+**Already on 2.1.0?** Use **Preferences → Check now** to get 2.2.0 immediately. Choose **Save & restart** when it’s ready or close Preferences and let the idle countdown finish. The next Windows sign-in will start Bunni in the tray.
 
 **Upgrading from 2.0.0?** Finish active downloads, quit Bunni and run the new installer once in the same folder. Your 2.x queue and preferences stay in place. If you already loaded the bundled extension, click **Reload** once on its card at `chrome://extensions` or `edge://extensions` to activate the new worker.
 
@@ -43,7 +51,7 @@ The standalone ZIP is an alternative copy of the bundled extension. Extract it t
 | Find a transfer | **Ctrl+F**, then enter a filename or host |
 | Switch to a 440 × 400 window | **Ctrl+M** |
 | See file parts, destination or full error | Click the file icon or name |
-| Keep active transfers running in the tray | Close the window with **Keep downloading when closed** enabled |
+| Hide Bunni and keep it running | Minimize or close the window with **Minimize and close to tray** enabled |
 | Pause, resume or quit from the tray | Right-click the Bunni icon |
 | Change folders, parallelism and notifications | **Ctrl+,** or the gear |
 | Clear completed entries | Queue options → **Clear completed**. Files stay on disk. |

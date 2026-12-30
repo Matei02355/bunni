@@ -394,6 +394,16 @@ function row(job) {
 }
 function render() {
   const { jobs, settings, reviews } = state;
+  customize(
+    $("#min"),
+    "minus",
+    settings.tray ? "Minimize to tray" : "Minimize",
+  );
+  customize(
+    $("#close"),
+    "close",
+    settings.tray ? "Close to tray" : "Quit Bunni",
+  );
   renderUpdate();
   if ($("#details").open)
     updateDetails(jobs.find((j) => j.id === $("#details").dataset.id));
@@ -599,7 +609,8 @@ for (const [id, count] of [
 ]) {
   for (let i = 1; i <= count; i++) $(id).add(new Option(i, i));
 }
-$("#settings").onclick = () => {
+let startupEnabled;
+$("#settings").onclick = async () => {
   const s = state.settings;
   setPath("#defaultDest", s.folder);
   $("#concurrent").value = s.concurrent;
@@ -608,7 +619,17 @@ $("#settings").onclick = () => {
   $("#tray").checked = s.tray;
   $("#autoUpdate").checked = s.autoUpdate;
   $("#version").textContent = "Bunni " + state.version;
+  startupEnabled = null;
+  $("#startup").disabled = true;
   present("#prefs");
+  try {
+    startupEnabled = await invoke("windows_startup", { enabled: null });
+    $("#startupRow").hidden = startupEnabled == null;
+    $("#startup").checked = Boolean(startupEnabled);
+    $("#startup").disabled = startupEnabled == null;
+  } catch (error) {
+    report(error);
+  }
 };
 async function savePreferences(restart = false) {
   try {
@@ -622,6 +643,10 @@ async function savePreferences(restart = false) {
         autoUpdate: $("#autoUpdate").checked,
       },
     });
+    const enabled = $("#startup").checked;
+    if (startupEnabled != null && enabled !== startupEnabled) {
+      startupEnabled = await invoke("windows_startup", { enabled });
+    }
     $("#prefs").close();
     if (restart) await restartToUpdate(false);
     else toast("Preferences saved");
@@ -869,7 +894,7 @@ async function mini() {
   }
 }
 $("#mini").onclick = mini;
-$("#min").onclick = () => win.minimize();
+$("#min").onclick = () => (state?.settings.tray ? win.close() : win.minimize());
 $("#max").onclick = () => win.toggleMaximize();
 $("#close").onclick = () => win.close();
 document.addEventListener("keydown", (e) => {

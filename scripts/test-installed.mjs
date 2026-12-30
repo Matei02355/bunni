@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { readFile, access, rm, readdir } from "node:fs/promises";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 if (process.platform !== "win32" || process.env.GITHUB_ACTIONS !== "true")
@@ -52,7 +52,45 @@ const server = createServer((req, res) => {
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const url = "http://127.0.0.1:" + server.address().port;
 const data = join(process.env.LOCALAPPDATA, "io.github.matei02355.bunni");
-let context, webview;
+let context, webview, desktop;
+const executable = join(dir, "bunni.exe");
+const startup = () => {
+  try {
+    return execFileSync(
+      "reg",
+      [
+        "query",
+        "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+        "/v",
+        "Bunni",
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    )
+      .trim()
+      .split(/REG_SZ\s+/)
+      .pop();
+  } catch (error) {
+    if (error.status === 1) return null;
+    throw error;
+  }
+};
+const visible = () =>
+  execFileSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "(Get-Process -Id " +
+        desktop.pid +
+        " -ErrorAction Stop).MainWindowHandle.ToInt64()",
+    ],
+    { encoding: "utf8" },
+  ).trim() !== "0";
+const env = {
+  ...process.env,
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=49273",
+};
 async function until(check, label) {
   for (let i = 0; i < 80; i++) {
     try {
@@ -88,13 +126,19 @@ try {
     );
     assert(value.includes(join(dir, "io.bunni.json")));
   }
+  assert.equal(startup(), '"' + executable + '" --tray');
+  desktop = spawn(executable, ["--tray"], { env, stdio: "ignore" });
+  await until(
+    async () => (await fetch("http://127.0.0.1:49273/json/list")).ok,
+    "tray WebView2",
+  );
+  assert.equal(visible(), false, "sign-in showed the main window");
+  execFileSync(executable, ["--tray"], { timeout: 10000 });
+  assert.equal(visible(), false, "duplicate sign-in showed the main window");
   context = await chromium.launchPersistentContext("", {
     channel: "chromium",
     headless: true,
-    env: {
-      ...process.env,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=49273",
-    },
+    env,
     args: [
       "--disable-extensions-except=" + extension,
       "--load-extension=" + extension,
@@ -108,10 +152,7 @@ try {
   await popup.goto(extensionId + "popup.html");
   await popup.waitForSelector("#status.good", { timeout: 12000 });
   await popup.click("#open");
-  await until(
-    async () => (await fetch("http://127.0.0.1:49273/json/list")).ok,
-    "desktop WebView2",
-  );
+  await until(visible, "showing the tray window from Chromium");
   webview = await chromium.connectOverCDP("http://127.0.0.1:49273");
   const app = await until(
     () =>
@@ -123,6 +164,8 @@ try {
   );
   await app.waitForSelector("#empty:not([hidden])");
   await app.click("#settings");
+  await app.waitForSelector("#startup:checked");
+  await app.locator("#startup").uncheck();
   assert.equal(await app.isChecked("#autoUpdate"), true);
   assert.equal(
     await app.isEnabled("#autoUpdate"),
@@ -131,6 +174,7 @@ try {
   );
   await app.locator("#autoUpdate").uncheck();
   await app.click("#prefs .primary");
+  await until(() => startup() === null, "startup opt-out");
   await until(
     async () =>
       JSON.parse(await readFile(join(data, "queue.json"))).settings
@@ -143,6 +187,10 @@ try {
     "compact mode",
   );
   await app.click("#mini");
+  await app.click("#close");
+  await until(() => !visible(), "close to tray");
+  execFileSync(executable, [], { timeout: 10000 });
+  await until(visible, "reopen the same window");
   const browser = await context.newPage();
   await browser.goto(url);
   await browser.click("a");
@@ -173,12 +221,24 @@ try {
     "Chrome handoff cleanup",
   );
   await app.screenshot({ path: "release/screens/windows.png" });
+  await app.click("#settings");
+  await app.waitForSelector("#startup:enabled");
+  assert.equal(await app.isChecked("#startup"), false);
+  await app.locator("#tray").uncheck();
+  await app.click("#prefs .primary");
+  await app.waitForSelector("#prefs", { state: "hidden" });
   console.log(
-    "Installed, opened via Chromium, captured a browser download, verified all bytes, and observed handoff cleanup.",
+    "Installed, checked tray-only sign-in and restore, captured a browser download and verified all bytes.",
   );
   await app.click("#close").catch(() => {});
-  await delay(1800);
+  await until(() => desktop.exitCode !== null, "quitting Bunni");
+  execFileSync(installer, ["/S", "/UPDATE", "/D=" + dir], {
+    timeout: 180000,
+    windowsVerbatimArguments: true,
+  });
+  assert.equal(startup(), null, "an update reversed the startup opt-out");
 } finally {
+  if (desktop?.exitCode === null) desktop.kill();
   await context?.close().catch(() => {});
   await webview?.close().catch(() => {});
   server.closeAllConnections();

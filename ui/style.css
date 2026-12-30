@@ -757,7 +757,7 @@ textarea:focus,
   padding-bottom: 14px;
 }
 #prefs .setting:not(#updateRow) {
-  height: 40px;
+  height: 38px;
 }
 #manage:hover {
   color: var(--lime);

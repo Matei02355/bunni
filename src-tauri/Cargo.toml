@@ -1,6 +1,6 @@
 [package]
 name = "bunni"
-version = "2.1.0"
+version = "2.2.0"
 license = "MIT"
 edition = "2024"
 description = "Compact Windows download manager"
@@ -28,6 +28,9 @@ anyhow = "1"
 percent-encoding = "2"
 httpdate = "1"
 tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }

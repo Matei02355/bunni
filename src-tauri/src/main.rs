@@ -3,6 +3,7 @@
 mod bridge;
 mod files;
 mod queue;
+mod startup;
 mod transfer;
 mod updates;
 
@@ -102,8 +103,10 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
 
 fn main() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(engine) = app.try_state::<Engine>() {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !startup::tray_launch(args)
+                && let Some(engine) = app.try_state::<Engine>()
+            {
                 engine.show();
             }
         }))
@@ -123,6 +126,10 @@ fn main() {
             let engine = Engine::new(dir, extension, Some(app.handle().clone()))?;
             app.manage(engine.clone());
             tray(app)?;
+            // The window starts hidden to avoid flashing on the taskbar at sign-in.
+            if !startup::tray_launch(std::env::args_os()) {
+                engine.show();
+            }
             engine.pump();
             updates::start(app.handle().clone());
             #[cfg(windows)]
@@ -147,6 +154,7 @@ fn main() {
                 api.prevent_close();
                 if window.state::<Engine>().keep_open() {
                     let _ = window.hide();
+                    let _ = window.set_skip_taskbar(true);
                 } else {
                     quit(window.app_handle());
                 }
@@ -156,6 +164,7 @@ fn main() {
             snapshot,
             action,
             choose_folder,
+            startup::windows_startup,
             updates::check_update,
             updates::install_update
         ])

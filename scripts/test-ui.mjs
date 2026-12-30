@@ -37,11 +37,16 @@ try {
         autoUpdate: true,
       },
       extension: "C:\\Users\\Alex\\AppData\\Local\\Bunni\\extension",
-      version: "2.1.0",
+      version: "2.2.0",
       update: { phase: "idle" },
     });
-    const run = async (name, { request: r, automatic } = {}) => {
+    window.startup = true;
+    const run = async (name, { request: r, automatic, enabled } = {}) => {
       if (name === "snapshot") return structuredClone(state);
+      if (name === "windows_startup") {
+        if (typeof enabled === "boolean") window.startup = enabled;
+        return window.startup;
+      }
       if (name === "check_update") {
         state.update = { phase: "current" };
         return;
@@ -73,7 +78,16 @@ try {
     window.__TAURI__ = {
       core: { invoke: run },
       event: { listen: async (_, fn) => (window.changed = fn) },
-      window: { getCurrentWindow: () => ({}) },
+      window: {
+        getCurrentWindow: () => ({
+          close: () => {
+            window.lastWindowAction = "close";
+          },
+          minimize: () => {
+            window.lastWindowAction = "minimize";
+          },
+        }),
+      },
     };
   });
   await page.goto(pathToFileURL(resolve("ui/index.html")).href);
@@ -96,10 +110,28 @@ try {
   await page.click("#defaultDest");
   await page.click("#checkUpdate");
   await page.waitForSelector("#updateStatus[data-phase=current]");
+  assert.equal(await page.isChecked("#startup"), true);
+  assert.equal(await page.isChecked("#tray"), true);
   await shot("preferences");
+  await page.locator("#startup").uncheck();
   await page.locator("#autoUpdate").uncheck();
   await page.click("#prefs .primary");
   assert.equal(await page.evaluate(() => demo.settings.autoUpdate), false);
+  assert.equal(await page.evaluate(() => window.startup), false);
+  await page.click("#min");
+  assert.equal(await page.evaluate(() => window.lastWindowAction), "close");
+  await page.click("#settings");
+  assert.equal(await page.isChecked("#startup"), false);
+  await page.locator("#startup").check();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.evaluate(() => window.startup), false);
+  await page.click("#settings");
+  await page.locator("#startup").check();
+  await page.locator("#tray").uncheck();
+  await page.click("#prefs .primary");
+  assert.equal(await page.evaluate(() => window.startup), true);
+  await page.click("#min");
+  assert.equal(await page.evaluate(() => window.lastWindowAction), "minimize");
   assert.equal(
     await page.evaluate(() => window.demo.settings.folder),
     "D:\\Media",
@@ -241,7 +273,7 @@ try {
   await page.waitForSelector("#new .error:not([hidden])");
   await page.keyboard.press("Escape");
   await page.evaluate(async () => {
-    demo.update = { phase: "ready", version: "2.2.0" };
+    demo.update = { phase: "ready", version: "2.3.0" };
     await refresh();
   });
   await page.waitForSelector("#updateBanner:not([hidden])");
@@ -276,7 +308,7 @@ try {
   await page.reload();
   await page.waitForSelector("#empty:not([hidden])");
   await page.evaluate(async () => {
-    demo.update = { phase: "ready", version: "2.2.0" };
+    demo.update = { phase: "ready", version: "2.3.0" };
     await refresh();
   });
   await page.click("#add");
@@ -292,7 +324,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.installs), [true]);
   assert.deepEqual(errors, []);
   console.log(
-    "Desktop controls, review, compact layout, batch and update checks passed.",
+    "Desktop controls, startup switch, tray behavior, review, compact layout, batch and update checks passed.",
   );
 } finally {
   await browser.close();

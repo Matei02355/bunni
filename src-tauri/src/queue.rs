@@ -395,6 +395,7 @@ impl Engine {
         if let Some(app) = &self.0.app
             && let Some(window) = app.get_webview_window("main")
         {
+            let _ = window.set_skip_taskbar(false);
             let _ = window.show();
             let _ = window.unminimize();
             let _ = window.set_focus();
@@ -402,7 +403,7 @@ impl Engine {
     }
     pub fn keep_open(&self) -> bool {
         let m = self.lock();
-        m.library.settings.tray && !m.stopping && (!m.running.is_empty() || !m.reviews.is_empty())
+        m.library.settings.tray && !m.stopping
     }
     pub fn shutdown(&self) {
         let mut m = self.lock();
@@ -682,7 +683,7 @@ impl Engine {
         }
         let decision = m.decision(&r.id);
         drop(m);
-        if r.action == "capture" {
+        if r.action == "capture" && !(r.automatic && r.browser) {
             self.show();
         }
         self.signal();
@@ -851,6 +852,27 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn closing_an_idle_queue_keeps_the_tray_until_quit_or_opt_out() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let init = || Engine::new(dir.path().into(), dir.path().into(), None);
+        let engine = init()?;
+        assert!(engine.idle() && engine.keep_open());
+        let mut settings = engine.snapshot().library.settings;
+        settings.folder = dir.path().into();
+        settings.tray = false;
+        engine.action(Request {
+            action: "settings".into(),
+            settings: Some(settings),
+            ..Default::default()
+        })?;
+        assert!(!init()?.keep_open());
+        engine.lock().library.settings.tray = true;
+        engine.shutdown();
+        assert!(!engine.keep_open());
+        Ok(())
+    }
+
     #[test]
     fn existing_queues_default_to_updates_and_keep_their_preferences() -> Result<()> {
         let dir = tempfile::tempdir()?;
