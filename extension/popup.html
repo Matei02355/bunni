@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bunni</title>
+    <link rel="stylesheet" href="popup.css" />
+    <script defer src="popup.js"></script>
+  </head>
+  <body>
+    <header>
+      <img src="icons/48.png" width="31" height="31" alt="" />Bunni
+      <button id="open" title="Open desktop app">
+        Open app <span>↗</span>
+      </button>
+    </header>
+    <div id="status" role="status">Checking desktop app…</div>
+    <main>
+      <label
+        >Catch downloads<input id="enabled" type="checkbox" role="switch"
+      /></label>
+      <label
+        >Ask before starting<input id="review" type="checkbox" role="switch"
+      /></label>
+    </main>
+    <form>
+      <label for="url">Download a link</label>
+      <div>
+        <input
+          id="url"
+          required
+          type="url"
+          placeholder="Paste an https:// link"
+          autocomplete="off"
+        /><button type="button" id="tab" title="Use current tab URL">
+          This tab
+        </button>
+      </div>
+      <button id="send">
+        Send to Bunni
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M4 12h16m-7-7 7 7-7 7" />
+        </svg>
+      </button>
+    </form>
+    <p>
+      Right-click a link, image or video to send it directly. Private downloads
+      stay in your browser.
+    </p>
+  </body>
+</html>

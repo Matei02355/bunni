@@ -1,1 +1,288 @@
-<!doctype html><title>Bunni</title>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Bunni</title>
+    <link rel="icon" href="bunni.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header id="bar" data-tauri-drag-region>
+      <div class="brand" data-tauri-drag-region>
+        <img alt="" src="bunni.svg" width="28" height="28" />Bunni
+      </div>
+      <div class="tools">
+        <button
+          id="mini"
+          data-icon="mini"
+          title="Compact window (Ctrl+M)"
+        ></button>
+        <button id="settings" data-icon="gear" title="Preferences"></button>
+        <i class="separator"></i>
+        <button id="min" data-icon="minus" title="Minimize"></button>
+        <button
+          id="max"
+          data-icon="square"
+          title="Maximize or restore"
+        ></button>
+        <button id="close" data-icon="close" title="Close"></button>
+      </div>
+    </header>
+    <main>
+      <div id="actions">
+        <h1>Downloads</h1>
+        <div id="searchBox" hidden>
+          <span data-icon="search"></span
+          ><input
+            id="query"
+            type="search"
+            placeholder="Search downloads"
+            aria-label="Search downloads"
+          /><button
+            id="stopSearch"
+            title="Close search"
+            data-icon="close"
+          ></button>
+        </div>
+        <button
+          class="tool"
+          id="search"
+          title="Search (Ctrl+F)"
+          data-icon="search"
+        ></button>
+        <button
+          class="tool"
+          id="pause"
+          title="Pause all"
+          data-icon="pause"
+        ></button>
+        <button id="add" class="primary" title="Add links (Ctrl+N)">
+          <span data-icon="plus"></span><span>Add link</span>
+        </button>
+      </div>
+      <div id="filters">
+        <nav aria-label="Download status"></nav>
+        <button
+          class="tool"
+          id="listOptions"
+          title="Queue options"
+          data-icon="sliders"
+          aria-haspopup="menu"
+        ></button>
+      </div>
+      <div id="warning" hidden>
+        <span></span><button data-icon="close" title="Dismiss"></button>
+      </div>
+      <div id="library">
+        <div id="empty" hidden>
+          <img src="leap.svg" alt="" width="210" height="140" />
+          <h2>Your queue is empty</h2>
+          <p>
+            Drop a link here or press <kbd>Ctrl</kbd> + <kbd>V</kbd> to paste.
+          </p>
+          <button id="setup" class="secondary">
+            <span data-icon="puzzle"></span>Connect your browser
+          </button>
+        </div>
+        <div id="noResults" hidden>
+          <span data-icon="search"></span>
+          <h2>No matches</h2>
+          <button class="secondary" id="reset">Show all downloads</button>
+        </div>
+        <section id="rows" aria-label="Download queue"></section>
+      </div>
+    </main>
+    <footer>
+      <button id="browser"><i></i><span>Browser setup</span></button>
+      <i class="separator"></i>
+      <button id="folder" title="Open downloads folder">
+        <span data-icon="folder"></span><span>Downloads</span>
+      </button>
+      <div id="activity">
+        <svg viewBox="0 0 72 22" width="72" height="22" aria-hidden="true">
+          <path id="graph" d="M0,20H72" />
+        </svg>
+        <span data-icon="download"></span><b id="rate">0 B/s</b>
+      </div>
+    </footer>
+
+    <dialog id="new">
+      <form id="newForm">
+        <div class="head">
+          <h2>New download</h2>
+          <button
+            type="button"
+            class="tool"
+            title="Close"
+            data-icon="close"
+            data-dismiss
+          ></button>
+        </div>
+        <div class="fields">
+          <p id="from" hidden></p>
+          <label id="linkLabel" for="links"
+            >Download links <small>One per line</small></label
+          >
+          <textarea
+            id="links"
+            rows="3"
+            placeholder="https://example.com/file.zip"
+            required
+            spellcheck="false"
+            maxlength="160000"
+          ></textarea>
+          <div id="fileName">
+            <label for="name"
+              >File name <small id="optional">Optional</small></label
+            ><input
+              id="name"
+              placeholder="Use the server’s file name"
+              maxlength="256"
+            />
+          </div>
+          <label>Save to</label>
+          <button type="button" id="dest" class="path">
+            <span data-icon="folder"></span><b></b
+            ><span data-icon="chevron"></span>
+          </button>
+          <p class="error" role="alert" hidden></p>
+        </div>
+        <div class="end">
+          <button type="button" class="text" id="back" data-dismiss>
+            Cancel
+          </button>
+          <button class="secondary" value="later">Later</button>
+          <button class="primary" value="start">
+            <span data-icon="download"></span
+            ><span id="submitText">Download</span>
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="prefs">
+      <form id="prefsForm">
+        <div class="head">
+          <h2>Preferences</h2>
+          <button
+            type="button"
+            class="tool"
+            title="Close"
+            data-icon="close"
+            data-dismiss
+          ></button>
+        </div>
+        <div class="fields">
+          <label>Default download folder</label>
+          <button type="button" id="defaultDest" class="path">
+            <span data-icon="folder"></span><b></b
+            ><span data-icon="chevron"></span>
+          </button>
+          <label class="setting"
+            >Simultaneous downloads<select id="concurrent"></select
+          ></label>
+          <label class="setting"
+            >Connections per file<select id="connections"></select
+          ></label>
+          <label class="setting"
+            >Notify when a download finishes<input
+              id="notify"
+              type="checkbox"
+              role="switch"
+          /></label>
+          <label class="setting"
+            >Keep downloading when closed<input
+              id="tray"
+              type="checkbox"
+              role="switch"
+          /></label>
+          <button type="button" id="manage" class="setting">
+            <span data-icon="puzzle"></span>Browser extension<span
+              data-icon="chevron"
+            ></span>
+          </button>
+          <p class="error" role="alert" hidden></p>
+        </div>
+        <div class="end">
+          <small id="version"></small
+          ><button type="button" class="text" data-dismiss>Cancel</button
+          ><button class="primary">Save changes</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="connect">
+      <div class="head">
+        <h2>Connect your browser</h2>
+        <button
+          class="tool"
+          title="Close"
+          data-dismiss
+          data-icon="close"
+        ></button>
+      </div>
+      <div class="fields">
+        <p>
+          Set up once in Chrome or Edge. Disable the old Bunni extension first
+          if you used a previous version.
+        </p>
+        <ol>
+          <li>
+            Open your browser’s extensions page.
+            <div class="codes">
+              <button data-copy="chrome://extensions">
+                chrome://extensions <span data-icon="copy"></span></button
+              ><button data-copy="edge://extensions">
+                edge://extensions <span data-icon="copy"></span>
+              </button>
+            </div>
+          </li>
+          <li>
+            Turn on <strong>Developer mode</strong> and choose
+            <strong>Load unpacked</strong>.
+          </li>
+          <li>
+            Select the folder below. You can paste its path into the folder
+            picker.
+          </li>
+        </ol>
+        <button class="path" id="extFolder">
+          <span data-icon="folder"></span><b></b
+          ><span data-icon="chevron"></span>
+        </button>
+        <p id="linked" hidden>The extension has contacted Bunni.</p>
+        <p class="error" role="alert" hidden></p>
+      </div>
+      <div class="end">
+        <button class="text" data-dismiss>Done</button
+        ><button id="copyPath" class="primary">
+          <span data-icon="copy"></span>Copy folder path
+        </button>
+      </div>
+    </dialog>
+    <dialog id="confirm">
+      <div class="head">
+        <h2></h2>
+        <button
+          class="tool"
+          data-dismiss
+          title="Close"
+          data-icon="close"
+        ></button>
+      </div>
+      <div class="fields">
+        <p></p>
+        <p class="error" role="alert" hidden></p>
+      </div>
+      <div class="end">
+        <button class="text" data-dismiss>Cancel</button
+        ><button id="proceed" class="primary">Remove</button>
+      </div>
+    </dialog>
+    <div id="menu" role="menu" hidden></div>
+    <div id="toast" role="status" hidden></div>
+    <div id="drop" hidden>
+      <span data-icon="download"></span>Drop links to add them
+    </div>
+  </body>
+</html>

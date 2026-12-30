@@ -36,3 +36,34 @@ jobs:
       - run: npm ci
       - name: Test Rust engine and queue
         run: cargo test --locked --release --manifest-path src-tauri/Cargo.toml
+      - run: npm test
+      - run: npx playwright install chromium
+      - run: npm run test:ui
+      - run: npm run test:browser
+      - name: Build Windows x64 setup
+        run: npm run build -- --ci
+      - name: Prepare release files
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force release/assets
+          Copy-Item src-tauri/target/release/bundle/nsis/*.exe "release/assets/Bunni-Setup-$version-x64.exe"
+          Compress-Archive -Path extension/* -DestinationPath "release/assets/Bunni-Extension-$version.zip"
+          Get-ChildItem release/assets -File | Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)" } |
+            Set-Content release/assets/SHA256SUMS.txt -Encoding ascii
+      - name: Install and verify Chromium → native messaging → WebView2 → Rust
+        run: node scripts/test-installed.mjs (Get-ChildItem release/assets/*.exe).FullName
+      - name: Upload Windows release files
+        uses: actions/upload-artifact@v7
+        with:
+          name: Bunni-Windows-x64
+          path: release/assets/*
+          if-no-files-found: error
+      - name: Upload UI checks
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Bunni-screens
+          path: release/screens/
+          if-no-files-found: ignore
