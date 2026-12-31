@@ -8,3 +8,6 @@
 *.pem
 *.key
 *.pdb
+
+/desktop/target/
+/ui/desktop.js

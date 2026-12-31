@@ -3,6 +3,7 @@
 Use a Windows x64 development machine with stable Rust MSVC, the Visual Studio C++ build tools and Windows SDK, WebView2, and Node.js 24 or newer. The distribution build uses Tauri 2 and NSIS. See the [Tauri Windows build guide](https://v2.tauri.app/distribute/windows-installer/).
 
 ```powershell
+rustup target add wasm32-unknown-unknown
 npm ci
 npx playwright install chromium
 npm test
@@ -21,7 +22,8 @@ Run `npm run dev` to use the desktop window in development. To test browser wake
 - `src-tauri/host/install.nsh` registers Bunni in the current user's [Windows Run key](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys) with the fixed `--tray` argument. The installer remembers its original command so a subsequent update can distinguish an opt-out from a new install. `src-tauri/src/startup.rs` reads and changes only the installed Bunni entry. The Tauri window begins hidden. An explicit launch or tray click restores it.
 - `src-tauri/src/updates.rs` uses the [Tauri updater](https://v2.tauri.app/plugin/updater/) to fetch stable Windows x64 releases, verify the signature and signed version, and start NSIS in passive mode. The webview never supplies a URL, key, path or executable. Automatic checks run only in installed Windows release builds.
 - `src-tauri/host` builds a small Rust standard-library helper, the native messaging manifest and per-user installer hooks. The helper is compiled by `build.rs`, uses length-prefixed messages and launches only the sibling app. `src-tauri/src/bridge.rs` receives those messages through a local Windows named pipe.
-- `ui` contains static desktop assets. `extension` is the loadable Manifest V3 extension. Both work without a frontend bundler. Regenerate icons with `npm run icons` after changing `assets/bunni.svg`.
+- `desktop/src` is the Rust desktop controller and view renderer. It compiles to WebAssembly. Run `npm run desktop` to refresh the local bundle when editing Rust views. The dev, UI test and build commands run this step automatically. Use `cargo test --locked --manifest-path desktop/Cargo.toml` for the controller tests.
+- `ui` contains the DOM adapter, layout and style assets. `extension` is the loadable Manifest V3 extension. Both work without a frontend bundler. Regenerate icons with `npm run icons` after changing `assets/bunni.svg`.
 - `extension/manifest.json` contains a fixed public key for a consistent unpacked extension ID. The corresponding origin must match `src-tauri/host/io.bunni.json`. A future store listing may need a different public key and allowed origin. Never commit signing keys.
 
 ## Verification
@@ -32,7 +34,7 @@ On macOS, `npm run test:handoff` runs the Chromium extension and native host aga
 
 The [Windows workflow](../.github/workflows/windows.yml) includes an installed-app smoke test in a disposable Windows runner. It checks the per-user startup command, launches the app in tray mode, checks for a hidden window, then reopens it via Chromium and a normal launch. It drives WebView2, checks downloaded bytes and browser cleanup, and confirms that running the installer with `/UPDATE` respects an opt-out. The test only enables WebView2 debugging within the CI process tree.
 
-For an x64 Windows cross-build from a Mac, install the Rust `x86_64-pc-windows-msvc` target, LLVM tools, LLD, `cargo-xwin` and NSIS. Follow the [Tauri cross-compilation notes](https://v2.tauri.app/distribute/windows-installer/#cross-compiling-limitations-and-caveats).
+For an x64 Windows cross-build from a Mac, run `rustup target add wasm32-unknown-unknown` and install the Rust `x86_64-pc-windows-msvc` target, LLVM tools, LLD, `cargo-xwin` and NSIS. Follow the [Tauri cross-compilation notes](https://v2.tauri.app/distribute/windows-installer/#cross-compiling-limitations-and-caveats).
 
 ```sh
 npm run build -- --runner cargo-xwin --target x86_64-pc-windows-msvc --ci

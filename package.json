@@ -4,6 +4,10 @@
   "private": true,
   "license": "MIT",
   "scripts": {
+    "desktop": "node scripts/build-desktop.mjs",
+    "predev": "npm run desktop",
+    "prebuild": "npm run desktop",
+    "pretest:ui": "npm run desktop",
     "dev": "tauri dev",
     "build": "tauri build --bundles nsis",
     "release:prepare": "node scripts/prepare-release.mjs",
@@ -11,7 +15,7 @@
     "icons": "node scripts/icons.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:ui": "node scripts/test-ui.mjs",
-    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --locked",
+    "test:rust": "cargo test --locked --manifest-path desktop/Cargo.toml && cargo test --manifest-path src-tauri/Cargo.toml --locked",
     "test:browser": "node scripts/test-browser.mjs",
     "test:handoff": "cargo test --manifest-path src-tauri/Cargo.toml --locked chromium_handoff -- --ignored --nocapture"
   },

@@ -24,6 +24,7 @@ jobs:
         run: |
           rustup update stable --no-self-update
           rustup default stable
+          rustup target add wasm32-unknown-unknown
       - uses: actions/cache@v6
         with:
           path: |
@@ -36,6 +37,7 @@ jobs:
       - run: npm ci
       - name: Test Rust engine and queue
         run: cargo test --locked --release --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --locked --manifest-path desktop/Cargo.toml
       - run: npm test
       - run: npx playwright install chromium
       - run: npm run test:ui

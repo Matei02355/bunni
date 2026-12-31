@@ -176,45 +176,6 @@ try {
     ];
     const active = demo.jobs.at(-1);
     active.parts = [82, 71, 66, 65, 60, 67].map((n) => [n, 100]);
-    historyPoints.push(
-      4,
-      8,
-      7,
-      9,
-      10,
-      6,
-      11,
-      13,
-      16,
-      10,
-      14,
-      10,
-      20,
-      19,
-      21,
-      22,
-      18,
-      16,
-      22,
-      17,
-      18,
-      13,
-      11,
-      17,
-      23,
-      24,
-      17,
-      19,
-      20,
-      25,
-      22,
-      26,
-      23,
-      28,
-      25,
-    );
-    for (let i = 0; i < historyPoints.length; i++) historyPoints[i] *= mb;
-    animateStats();
     changed();
   });
   await page.waitForSelector(".row.done");
