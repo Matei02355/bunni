@@ -45,7 +45,9 @@ fn eta(s: u64) -> String {
     match s {
         0..60 => format!("{s}s left"),
         60..3600 => format!("{}m {}s left", s / 60, s % 60),
-        _ => format!("{}h {}m left", s / 3600, s % 3600 / 60),
+        3600..86400 => format!("{}h {}m left", s / 3600, s % 3600 / 60),
+        86400..2592000 => format!("{}d {}h left", s / 86400, s % 86400 / 3600),
+        _ => "Over 30 days left".into(),
     }
 }
 fn file_type(name: &str) -> (&'static str, &'static str) {
@@ -121,6 +123,7 @@ impl Job {
             let mut out = format!(r#"<span>{text}</span><span class="speed">{speed}</span>"#);
             if let Some(t) = self.total
                 && self.speed > 0
+                && self.received >= t.min(256 * 1024)
             {
                 out += &format!(
                     r#"<span class="eta">{}</span>"#,

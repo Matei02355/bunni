@@ -8,7 +8,7 @@
 
 ## Install
 
-1. Download **Bunni-Setup-2.2.1-x64.exe** from [Releases](https://github.com/Matei02355/bunni/releases/latest) and run it. The installer includes the app, the native messaging helper and the extension. It can download Microsoft WebView2 if missing.
+1. Download **Bunni-Setup-2.2.2-x64.exe** from [Releases](https://github.com/Matei02355/bunni/releases/latest) and run it. The installer includes the app, the native messaging helper and the extension. It can download Microsoft WebView2 if missing.
 2. Launch **Bunni**. Paste links with **Ctrl+V**, drop a link into the window or click **Add link**.
 3. For automatic browser capture, follow the one-time setup below.
 
