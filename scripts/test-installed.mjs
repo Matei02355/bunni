@@ -74,23 +74,47 @@ const startup = () => {
     throw error;
   }
 };
+// The single-instance plugin creates a WS_VISIBLE, zero-sized "-siw"
+// helper. MainWindowHandle may pick that instead of the real WebView.
+// Inspect every top-level window and require a matching Bunni window even
+// for the hidden case, so an absent or crashed app cannot pass this check.
 function visible() {
-  const result = execFileSync(
+  const script = `
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class BunniWindows {
+  private delegate bool Visitor(IntPtr hwnd, IntPtr data);
+  [DllImport("user32.dll")] private static extern bool EnumWindows(Visitor visit, IntPtr data);
+  [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder title, int limit);
+  [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+  public static string State(uint pid) {
+    string state = "missing";
+    EnumWindows(delegate(IntPtr hwnd, IntPtr unused) {
+      uint owner;
+      GetWindowThreadProcessId(hwnd, out owner);
+      if (owner != pid) return true;
+      var title = new StringBuilder(256);
+      GetWindowText(hwnd, title, title.Capacity);
+      if (title.ToString() != "Bunni") return true;
+      state = IsWindowVisible(hwnd) ? "visible" : "hidden";
+      return state != "visible";
+    }, IntPtr.Zero);
+    return state;
+  }
+}
+'@
+[BunniWindows]::State(${desktop.pid})
+`;
+  const state = execFileSync(
     "powershell.exe",
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      "$p = Get-Process -Id " +
-        desktop.pid +
-        " -ErrorAction Stop; " +
-        "[PSCustomObject]@{ handle=$p.MainWindowHandle.ToInt64(); title=$p.MainWindowTitle } | ConvertTo-Json -Compress",
-    ],
-    { encoding: "utf8" },
-  );
-  const window = JSON.parse(result.trim());
-  if (window.handle) console.log("Visible Bunni process window", window);
-  return window.handle !== 0;
+    ["-NoProfile", "-NonInteractive", "-Command", script],
+    { encoding: "utf8", timeout: 15000 },
+  ).trim();
+  assert(["hidden", "visible"].includes(state), "Bunni window state: " + state);
+  return state === "visible";
 }
 // Ask Windows for an available loopback port instead of assuming a fixed
 // number is outside the runner's excluded TCP ranges.
