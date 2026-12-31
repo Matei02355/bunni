@@ -18,6 +18,8 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
+pub(crate) const MAX_CONNECTIONS: usize = 32;
+
 #[derive(Clone)]
 pub struct Task {
     pub id: String,
@@ -55,9 +57,8 @@ struct Checkpoint {
 
 impl Checkpoint {
     fn fresh(total: u64, validator: String, connections: usize) -> Self {
-        // Avoid opening eight sockets for a small file.
-        let count = (connections as u64)
-            .clamp(1, 8)
+        // Limit small files to one part per started MiB.
+        let count = (connections.clamp(1, MAX_CONNECTIONS) as u64)
             .min(total.div_ceil(1024 * 1024))
             .max(1);
         let width = total / count;
@@ -85,7 +86,7 @@ impl Checkpoint {
             || self.total != total
             || len > total
             || self.spans.is_empty()
-            || self.spans.len() > 8
+            || self.spans.len() > MAX_CONNECTIONS
         {
             return false;
         }

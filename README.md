@@ -58,7 +58,7 @@ The standalone ZIP is an alternative copy of the bundled extension. Extract it t
 
 ## How transfers work
 
-- Bunni uses up to eight connections per file and one to four simultaneous downloads. It checks server responses and uses a single stream when ranges cannot be validated.
+- Bunni uses up to 32 connections per file (six by default) and one to four simultaneous downloads. It checks server responses and uses a single stream when ranges cannot be validated. Resuming a compatible download keeps its original parts. Higher limits may trigger server throttling.
 - Files download directly into a single partial file on the destination drive. Progress is checkpointed under `.bunni-parts`. Resuming requires valid byte ranges and a matching strong ETag or Last-Modified date. Other transfers restart from byte zero.
 - Temporary network errors and rate limits get bounded retries. The app checks expected sizes and rejects unexpected HTML responses. A second file with the same name receives a numbered suffix.
 - The extension connects over [native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The Windows installer registers a helper for the current user. No account, listening HTTP port, cookie permission or site-specific setup is needed.

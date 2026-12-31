@@ -1,6 +1,6 @@
 use crate::{
     files,
-    transfer::{self, Progress, Task},
+    transfer::{self, MAX_CONNECTIONS, Progress, Task},
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -36,8 +36,10 @@ fn updates_enabled() -> bool {
 impl Settings {
     fn validate(&self) -> Result<()> {
         ensure!(
-            (1..=4).contains(&self.concurrent) && (1..=8).contains(&self.connections),
-            "Choose 1–4 downloads and 1–8 connections."
+            (1..=4).contains(&self.concurrent)
+                && (1..=MAX_CONNECTIONS).contains(&self.connections),
+            "Choose 1–4 downloads and 1–{} connections.",
+            MAX_CONNECTIONS
         );
         check_folder(&self.folder)
     }
@@ -189,7 +191,7 @@ impl Library {
                 && files::parse_url(&job.url).is_ok()
         });
         library.settings.concurrent = library.settings.concurrent.clamp(1, 4);
-        library.settings.connections = library.settings.connections.clamp(1, 8);
+        library.settings.connections = library.settings.connections.clamp(1, MAX_CONNECTIONS);
         for job in &mut library.jobs {
             if job.status.busy() {
                 job.quiet(Status::Paused);
@@ -983,7 +985,9 @@ mod tests {
         assert!(engine.snapshot().library.jobs.is_empty());
         let mut r = request("", "settings", dir.path());
         let mut settings = engine.snapshot().library.settings;
-        settings.connections = 30;
+        settings.connections = 32;
+        settings.validate()?;
+        settings.connections = 33;
         r.settings = Some(settings);
         assert!(engine.action(r).is_err());
         assert_eq!(engine.snapshot().library.settings.connections, 6);
