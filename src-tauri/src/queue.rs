@@ -343,7 +343,7 @@ impl Engine {
             settings: Settings {
                 folder: dirs::download_dir().unwrap_or_else(|| dir.join("Downloads")),
                 concurrent: 3,
-                connections: 6,
+                connections: MAX_CONNECTIONS,
                 notify: true,
                 tray: true,
                 auto_update: true,
@@ -985,12 +985,12 @@ mod tests {
         assert!(engine.snapshot().library.jobs.is_empty());
         let mut r = request("", "settings", dir.path());
         let mut settings = engine.snapshot().library.settings;
-        settings.connections = 32;
+        assert_eq!(settings.connections, 32);
         settings.validate()?;
         settings.connections = 33;
         r.settings = Some(settings);
         assert!(engine.action(r).is_err());
-        assert_eq!(engine.snapshot().library.settings.connections, 6);
+        assert_eq!(engine.snapshot().library.settings.connections, 32);
         Ok(())
     }
 
