@@ -440,6 +440,12 @@ impl Task {
             .open(part)
             .await
             .context("Cannot write the partial file. Check the folder and free space.")?;
+        #[cfg(windows)]
+        if plan.data.spans.len() > 1 && plan.total.is_some_and(|n| n >= 64 * 1024 * 1024) {
+            let native = file.into_std().await;
+            let _ = enable_sparse(&native);
+            file = File::from_std(native);
+        }
         let result = plan.write(&mut file, token, progress, meta).await;
         file.flush().await?;
         file.sync_all().await?;
@@ -469,6 +475,67 @@ impl Task {
     }
 }
 
+// Measure actual progress over several seconds. A one-chunk sample during
+// connection setup is not a useful predictor for a multi-gigabyte transfer.
+#[derive(Default)]
+struct TransferRate(std::collections::VecDeque<(Instant, u64)>);
+
+impl TransferRate {
+    fn sample(&mut self, now: Instant, bytes: u64) -> u64 {
+        while self
+            .0
+            .front()
+            .is_some_and(|(t, _)| now.duration_since(*t) > Duration::from_secs(5))
+        {
+            self.0.pop_front();
+        }
+        self.0.push_back((now, bytes));
+        let (start, initial) = self.0[0];
+        let elapsed = now.duration_since(start);
+        if elapsed < Duration::from_secs(1) || self.0.len() < 3 {
+            return 0;
+        }
+        (bytes.saturating_sub(initial) as f64 / elapsed.as_secs_f64()) as u64
+    }
+}
+
+// A late range can arrive before the first range. Let NTFS leave gaps
+// unallocated instead of zero-filling gigabytes before completing a write.
+// Unsupported volumes keep the ordinary file and the same checkpoint rules.
+#[cfg(windows)]
+fn enable_sparse(file: &std::fs::File) -> bool {
+    use std::{ffi::c_void, os::windows::io::AsRawHandle, ptr::null_mut};
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn DeviceIoControl(
+            file: *mut c_void,
+            code: u32,
+            input: *mut c_void,
+            input_len: u32,
+            output: *mut c_void,
+            output_len: u32,
+            returned: *mut u32,
+            overlapped: *mut c_void,
+        ) -> i32;
+    }
+    const FSCTL_SET_SPARSE: u32 = 0x0009_00c4;
+    let mut returned = 0;
+    // SAFETY: the borrowed file is open for synchronous writes. This control
+    // code accepts no buffers and returned lives through the synchronous call.
+    unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_SET_SPARSE,
+            null_mut(),
+            0,
+            null_mut(),
+            0,
+            &mut returned,
+            null_mut(),
+        ) != 0
+    }
+}
+
 impl Plan {
     async fn write(
         &mut self,
@@ -482,7 +549,7 @@ impl Plan {
         for (i, r) in self.responses.drain(..) {
             streams.push(r.bytes_stream().map(move |chunk| (i, chunk)).boxed());
         }
-        let mut prior = self.data.received();
+        let mut rate = TransferRate::default();
         let mut cursor = 0;
         let mut saved = Instant::now();
         let mut tick = saved;
@@ -516,11 +583,8 @@ impl Plan {
             cursor = span.next;
             if first || tick.elapsed() >= Duration::from_millis(300) {
                 let received = self.data.received();
-                let speed = if first {
-                    0
-                } else {
-                    ((received - prior) as f64 / tick.elapsed().as_secs_f64()) as u64
-                };
+                let now = Instant::now();
+                let speed = rate.sample(now, received);
                 progress(Progress {
                     name: self.name.clone(),
                     total: self.total,
@@ -544,8 +608,7 @@ impl Plan {
                         .collect(),
                     retry: None,
                 });
-                prior = received;
-                tick = Instant::now();
+                tick = now;
                 first = false;
             }
             if saved.elapsed() >= Duration::from_secs(3) && !self.data.validator.is_empty() {

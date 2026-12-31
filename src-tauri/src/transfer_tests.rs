@@ -250,3 +250,33 @@ fn no_resume_on_corrupt_or_different_sources() {
     c.spans[1].start = 0;
     assert!(!c.compatible(2000000, "a", 2000000));
 }
+
+#[test]
+fn speed_ignores_startup_and_stale_measurements() {
+    let mut rate = TransferRate::default();
+    let start = Instant::now();
+    let sample = |ms| start + Duration::from_millis(ms);
+    assert_eq!(rate.sample(start, 1700), 0);
+    assert_eq!(rate.sample(sample(300), 1798), 0);
+    assert_eq!(rate.sample(sample(1000), 1700 + 1_000_000), 1_000_000);
+    assert_eq!(rate.sample(sample(2000), 1700 + 1_500_000), 750_000);
+    assert_eq!(rate.sample(sample(8000), 1700 + 1_600_000), 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn sparse_range_writes_leave_zero_gaps_on_ntfs() -> Result<()> {
+    use std::io::{Read, Seek, Write};
+    let mut file = tempfile::tempfile()?;
+    if !enable_sparse(&file) {
+        return Ok(()); // Not every Windows filesystem supports sparse files.
+    }
+    let offset = 64u64 << 30;
+    file.seek(SeekFrom::Start(offset))?;
+    file.write_all(b"end")?;
+    file.seek(SeekFrom::Start(offset - 1))?;
+    let mut data = [0; 4];
+    file.read_exact(&mut data)?;
+    assert_eq!(&data, b"\0end");
+    Ok(())
+}

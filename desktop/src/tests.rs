@@ -93,3 +93,15 @@ fn explicit_saved_limit_survives_upgrade() {
         assert!(ops.contains(&json!(["set", "#connections", "value", n])));
     }
 }
+
+#[test]
+fn large_download_does_not_predict_years_from_initial_bytes() {
+    let mut app = desktop();
+    let mut job = json!({"id":"large","status":"downloading","total":67001489817u64,"received":1741,"speed":325});
+    let early = snapshot(&mut app, json!([job]));
+    assert!(!rows(&early)[0][2].as_str().unwrap().contains(" left"));
+    job["received"] = json!(1048576);
+    job["speed"] = json!(10485760);
+    let later = snapshot(&mut app, json!([job]));
+    assert!(rows(&later)[0][2].as_str().unwrap().contains(" left"));
+}
