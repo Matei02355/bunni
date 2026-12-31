@@ -9,7 +9,7 @@
     "windows": [{
       "label": "main", "title": "Bunni", "width": 660, "height": 566,
       "minWidth": 414, "minHeight": 388, "center": true,
-      "visible": false, "skipTaskbar": true,
+      "visible": false, "focus": false, "skipTaskbar": true,
       "backgroundColor": "#141517", "decorations": false, "dragDropEnabled": false
     }],
     "security": {

@@ -127,7 +127,14 @@ fn main() {
             app.manage(engine.clone());
             tray(app)?;
             // The window starts hidden to avoid flashing on the taskbar at sign-in.
-            if !startup::tray_launch(std::env::args_os()) {
+            if startup::tray_launch(std::env::args_os()) {
+                // WebView2 initialization can change activation after construction.
+                // Apply the tray state once the native window has been created.
+                if let Some(window) = app.get_webview_window("main") {
+                    window.hide()?;
+                    window.set_skip_taskbar(true)?;
+                }
+            } else {
                 engine.show();
             }
             engine.pump();

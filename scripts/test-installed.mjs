@@ -74,19 +74,24 @@ const startup = () => {
     throw error;
   }
 };
-const visible = () =>
-  execFileSync(
+function visible() {
+  const result = execFileSync(
     "powershell.exe",
     [
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      "(Get-Process -Id " +
+      "$p = Get-Process -Id " +
         desktop.pid +
-        " -ErrorAction Stop).MainWindowHandle.ToInt64()",
+        " -ErrorAction Stop; " +
+        "[PSCustomObject]@{ handle=$p.MainWindowHandle.ToInt64(); title=$p.MainWindowTitle } | ConvertTo-Json -Compress",
     ],
     { encoding: "utf8" },
-  ).trim() !== "0";
+  );
+  const window = JSON.parse(result.trim());
+  if (window.handle) console.log("Visible Bunni process window", window);
+  return window.handle !== 0;
+}
 // Ask Windows for an available loopback port instead of assuming a fixed
 // number is outside the runner's excluded TCP ranges.
 const probe = createServer();
