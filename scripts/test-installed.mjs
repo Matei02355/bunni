@@ -87,19 +87,37 @@ const visible = () =>
     ],
     { encoding: "utf8" },
   ).trim() !== "0";
+// Ask Windows for an available loopback port instead of assuming a fixed
+// number is outside the runner's excluded TCP ranges.
+const probe = createServer();
+await new Promise((resolve, reject) =>
+  probe.once("error", reject).listen(0, "127.0.0.1", resolve),
+);
+const debugPort = probe.address().port;
+await new Promise((resolve) => probe.close(resolve));
+const endpoint = "http://127.0.0.1:" + debugPort;
 const env = {
   ...process.env,
-  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=49273",
+  WEBVIEW2_USER_DATA_FOLDER: join(
+    process.env.RUNNER_TEMP,
+    "Bunni-WebView-" + randomUUID(),
+  ),
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debugPort,
 };
 async function until(check, label) {
-  for (let i = 0; i < 80; i++) {
+  let last;
+  for (let i = 0; i < 160; i++) {
+    if (desktop?.exitCode != null && label !== "quitting Bunni")
+      throw Error("Bunni exited with " + desktop.exitCode + " during " + label);
     try {
       const value = await check();
       if (value) return value;
-    } catch {}
+    } catch (err) {
+      last = err;
+    }
     await delay(250);
   }
-  throw Error("Timed out waiting for " + label);
+  throw Error("Timed out waiting for " + label, { cause: last });
 }
 try {
   execFileSync(installer, ["/S", "/D=" + dir], {
@@ -127,10 +145,11 @@ try {
     assert(value.includes(join(dir, "io.bunni.json")));
   }
   assert.equal(startup(), '"' + executable + '" --tray');
-  desktop = spawn(executable, ["--tray"], { env, stdio: "ignore" });
+  desktop = spawn(executable, ["--tray"], { env, stdio: "inherit" });
   await until(
-    async () => (await fetch("http://127.0.0.1:49273/json/list")).ok,
-    "tray WebView2",
+    async () =>
+      /^[a-f0-9]{32}$/.test(await readFile(join(data, "channel"), "utf8")),
+    "tray native messaging listener",
   );
   assert.equal(visible(), false, "sign-in showed the main window");
   execFileSync(executable, ["--tray"], { timeout: 10000 });
@@ -138,7 +157,6 @@ try {
   context = await chromium.launchPersistentContext("", {
     channel: "chromium",
     headless: true,
-    env,
     args: [
       "--disable-extensions-except=" + extension,
       "--load-extension=" + extension,
@@ -153,7 +171,11 @@ try {
   await popup.waitForSelector("#status.good", { timeout: 12000 });
   await popup.click("#open");
   await until(visible, "showing the tray window from Chromium");
-  webview = await chromium.connectOverCDP("http://127.0.0.1:49273");
+  await until(
+    async () => (await fetch(endpoint + "/json/list")).ok,
+    "WebView2 after restore",
+  );
+  webview = await chromium.connectOverCDP(endpoint);
   const app = await until(
     () =>
       webview
