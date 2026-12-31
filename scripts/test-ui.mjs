@@ -37,7 +37,7 @@ try {
         autoUpdate: true,
       },
       extension: "C:\\Users\\Alex\\AppData\\Local\\Bunni\\extension",
-      version: "2.2.0",
+      version: "2.2.1",
       update: { phase: "idle" },
     });
     window.startup = true;
@@ -106,7 +106,8 @@ try {
   await page.waitForSelector(".row.paused");
   assert.equal(await page.locator(".row").count(), 2);
   await page.click("#settings");
-  await page.selectOption("#connections", "3");
+  assert.equal(await page.inputValue("#connections"), "6");
+  await page.selectOption("#connections", "32");
   await page.click("#defaultDest");
   await page.click("#checkUpdate");
   await page.waitForSelector("#updateStatus[data-phase=current]");
@@ -116,6 +117,7 @@ try {
   await page.locator("#startup").uncheck();
   await page.locator("#autoUpdate").uncheck();
   await page.click("#prefs .primary");
+  assert.equal(await page.evaluate(() => demo.settings.connections), 32);
   assert.equal(await page.evaluate(() => demo.settings.autoUpdate), false);
   assert.equal(await page.evaluate(() => window.startup), false);
   await page.click("#min");

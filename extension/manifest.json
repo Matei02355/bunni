@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Bunni",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Send downloads and links to Bunni for Windows. The browser keeps the original if Bunni cannot start.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2RlPP7o5cpyR23AYqmhwOjFuqFaomrz1A/KJW6zzkOcm5eagSLdvjfxmWC8zOYHHH+bGt6+n54U3iYMuYTFazwwC/kGJ3Z7UZz99LxXhVpCZWxddNDoW7pfUf11OKCftf2VQnR1XDQHNMXJyRYdyI6jxN4QccSFsftB8vkI8f6ecLIlJJaV/MS5EislAG6vHrVOVkgruWkFRoTgOourag7B04lrwUFvPkngvvxkEe4MMAq/hYxAcuBJHHAxVuHOpQVSdxUTb2ncnTYhD465Q9oMIqauBYIfETzqEmwPYETeeOTspQLmLnkD9EsvVoFzljX8kgig5y1EY+qqQHDR66wIDAQAB",
   "permissions": [

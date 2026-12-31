@@ -8,7 +8,7 @@
 
 ## Install
 
-1. Download **Bunni-Setup-2.2.0-x64.exe** from [Releases](https://github.com/Matei02355/bunni/releases/latest) and run it. The installer includes the app, the native messaging helper and the extension. It can download Microsoft WebView2 if missing.
+1. Download **Bunni-Setup-2.2.1-x64.exe** from [Releases](https://github.com/Matei02355/bunni/releases/latest) and run it. The installer includes the app, the native messaging helper and the extension. It can download Microsoft WebView2 if missing.
 2. Launch **Bunni**. Paste links with **Ctrl+V**, drop a link into the window or click **Add link**.
 3. For automatic browser capture, follow the one-time setup below.
 
@@ -22,7 +22,7 @@ Starting with 2.2.0, Bunni starts when you sign in to Windows. It goes straight 
 
 ## Automatic updates
 
-**Already on 2.1.0?** Use **Preferences → Check now** to get 2.2.0 immediately. Choose **Save & restart** when it’s ready or close Preferences and let the idle countdown finish. The next Windows sign-in will start Bunni in the tray.
+**Updating Bunni?** Use **Preferences → Check now** and choose **Save & restart** when the update is ready. Existing installations keep their saved connection limit. Select **Preferences → Connections per file → 32** to use the new maximum for new downloads.
 
 **Upgrading from 2.0.0?** Finish active downloads, quit Bunni and run the new installer once in the same folder. Your 2.x queue and preferences stay in place. If you already loaded the bundled extension, click **Reload** once on its card at `chrome://extensions` or `edge://extensions` to activate the new worker.
 
@@ -58,7 +58,7 @@ The standalone ZIP is an alternative copy of the bundled extension. Extract it t
 
 ## How transfers work
 
-- Bunni uses up to eight connections per file and one to four simultaneous downloads. It checks server responses and uses a single stream when ranges cannot be validated.
+- Bunni uses up to 32 connections per file (32 by default on new installations) and one to four simultaneous downloads. It checks server responses and uses a single stream when ranges cannot be validated. Resuming a compatible download keeps its original parts. Higher limits may trigger server throttling.
 - Files download directly into a single partial file on the destination drive. Progress is checkpointed under `.bunni-parts`. Resuming requires valid byte ranges and a matching strong ETag or Last-Modified date. Other transfers restart from byte zero.
 - Temporary network errors and rate limits get bounded retries. The app checks expected sizes and rejects unexpected HTML responses. A second file with the same name receives a numbered suffix.
 - The extension connects over [native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The Windows installer registers a helper for the current user. No account, listening HTTP port, cookie permission or site-specific setup is needed.

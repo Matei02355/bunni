@@ -605,7 +605,7 @@ for (const id of ["#dest", "#defaultDest"]) {
 }
 for (const [id, count] of [
   ["#concurrent", 4],
-  ["#connections", 8],
+  ["#connections", 32],
 ]) {
   for (let i = 1; i <= count; i++) $(id).add(new Option(i, i));
 }

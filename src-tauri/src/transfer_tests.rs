@@ -3,6 +3,20 @@ use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 use tokio::{io::AsyncReadExt, net::TcpListener};
 
+#[test]
+fn large_downloads_resume_with_up_to_32_parts() {
+    let total = 64 * 1024 * 1024 + 1;
+    for count in [6, 8, 32, 33] {
+        let mut data = Checkpoint::fresh(total, "tag".into(), count);
+        assert_eq!(data.spans.len(), count.min(32));
+        data.spans[0].next = 42;
+        assert!(data.compatible(total, "tag", 42));
+        assert_eq!(data.received(), 42);
+    }
+    let small = Checkpoint::fresh(1024 * 1024, "tag".into(), 32);
+    assert_eq!(small.spans.len(), 1);
+}
+
 struct Server {
     root: String,
     data: Arc<Vec<u8>>,
