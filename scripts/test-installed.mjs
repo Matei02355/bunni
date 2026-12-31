@@ -74,32 +74,73 @@ const startup = () => {
     throw error;
   }
 };
-const visible = () =>
-  execFileSync(
+// The single-instance plugin creates a WS_VISIBLE, zero-sized "-siw"
+// helper. MainWindowHandle may pick that instead of the real WebView.
+// Inspect every top-level window and require a matching Bunni window even
+// for the hidden case, so an absent or crashed app cannot pass this check.
+function visible() {
+  const script = `
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class BunniWindows {
+  private delegate bool Visitor(IntPtr hwnd, IntPtr data);
+  [DllImport("user32.dll")] private static extern bool EnumWindows(Visitor visit, IntPtr data);
+  [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder title, int limit);
+  [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+  public static string State(uint pid) {
+    string state = "missing";
+    EnumWindows(delegate(IntPtr hwnd, IntPtr unused) {
+      uint owner;
+      GetWindowThreadProcessId(hwnd, out owner);
+      if (owner != pid) return true;
+      var title = new StringBuilder(256);
+      GetWindowText(hwnd, title, title.Capacity);
+      if (title.ToString() != "Bunni") return true;
+      state = IsWindowVisible(hwnd) ? "visible" : "hidden";
+      return state != "visible";
+    }, IntPtr.Zero);
+    return state;
+  }
+}
+'@
+[BunniWindows]::State(${desktop.pid})
+`;
+  const state = execFileSync(
     "powershell.exe",
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      "(Get-Process -Id " +
-        desktop.pid +
-        " -ErrorAction Stop).MainWindowHandle.ToInt64()",
-    ],
-    { encoding: "utf8" },
-  ).trim() !== "0";
+    ["-NoProfile", "-NonInteractive", "-Command", script],
+    { encoding: "utf8", timeout: 15000 },
+  ).trim();
+  assert(["hidden", "visible"].includes(state), "Bunni window state: " + state);
+  return state === "visible";
+}
+// Only the second, test-only NSIS bundle listens on this loopback port.
+const debugPort = Number(process.env.BUNNI_CI_PORT);
+assert(Number.isInteger(debugPort) && debugPort > 0 && debugPort <= 65535);
+const endpoint = "http://127.0.0.1:" + debugPort;
 const env = {
   ...process.env,
-  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=49273",
+  WEBVIEW2_USER_DATA_FOLDER: join(
+    process.env.RUNNER_TEMP,
+    "Bunni-WebView-" + randomUUID(),
+  ),
 };
 async function until(check, label) {
-  for (let i = 0; i < 80; i++) {
+  let last;
+  for (let i = 0; i < 160; i++) {
+    if (desktop?.exitCode != null && label !== "quitting Bunni")
+      throw Error("Bunni exited with " + desktop.exitCode + " during " + label);
     try {
       const value = await check();
       if (value) return value;
-    } catch {}
+    } catch (err) {
+      last = err;
+    }
     await delay(250);
   }
-  throw Error("Timed out waiting for " + label);
+  throw Error("Timed out waiting for " + label, { cause: last });
 }
 try {
   execFileSync(installer, ["/S", "/D=" + dir], {
@@ -127,10 +168,11 @@ try {
     assert(value.includes(join(dir, "io.bunni.json")));
   }
   assert.equal(startup(), '"' + executable + '" --tray');
-  desktop = spawn(executable, ["--tray"], { env, stdio: "ignore" });
+  desktop = spawn(executable, ["--tray"], { env, stdio: "inherit" });
   await until(
-    async () => (await fetch("http://127.0.0.1:49273/json/list")).ok,
-    "tray WebView2",
+    async () =>
+      /^[a-f0-9]{32}$/.test(await readFile(join(data, "channel"), "utf8")),
+    "tray native messaging listener",
   );
   assert.equal(visible(), false, "sign-in showed the main window");
   execFileSync(executable, ["--tray"], { timeout: 10000 });
@@ -138,7 +180,6 @@ try {
   context = await chromium.launchPersistentContext("", {
     channel: "chromium",
     headless: true,
-    env,
     args: [
       "--disable-extensions-except=" + extension,
       "--load-extension=" + extension,
@@ -153,7 +194,24 @@ try {
   await popup.waitForSelector("#status.good", { timeout: 12000 });
   await popup.click("#open");
   await until(visible, "showing the tray window from Chromium");
-  webview = await chromium.connectOverCDP("http://127.0.0.1:49273");
+  const browserInfo = execFileSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "Get-CimInstance Win32_Process -Filter 'Name = \"msedgewebview2.exe\"' | Where-Object ParentProcessId -eq " +
+        desktop.pid +
+        " | ForEach-Object { if ($_.CommandLine -match '--remote-debugging-port=([0-9]+)') { $Matches[1] } }",
+    ],
+    { encoding: "utf8" },
+  ).trim();
+  console.log("Test WebView2 port", browserInfo || "unreported");
+  await until(
+    async () => (await fetch(endpoint + "/json/list")).ok,
+    "WebView2 after restore",
+  );
+  webview = await chromium.connectOverCDP(endpoint);
   const app = await until(
     () =>
       webview

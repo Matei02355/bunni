@@ -48,6 +48,7 @@ execFileSync("git", [
   "archive",
   "--format=zip",
   "--output=" + asset(extension),
+  "--add-file=extension/policy.js",
   "HEAD:extension",
 ]);
 execFileSync(

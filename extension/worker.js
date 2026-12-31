@@ -1,4 +1,11 @@
 "use strict";
+importScripts("policy.js");
+const policy = new WebAssembly.Instance(
+  new WebAssembly.Module(
+    Uint8Array.from(atob(globalThis.bunniPolicy), (c) => c.charCodeAt(0)),
+  ),
+).exports;
+delete globalThis.bunniPolicy;
 
 const HOST = "io.bunni";
 const PREFIX = "capture:";
@@ -87,13 +94,43 @@ async function once(message) {
   }
 }
 
-function eligible(item) {
+// Keep the Rust effect names in the same order as browser/handoff.rs.
+const steps = [
+  "done",
+  "ping",
+  "checkOriginal",
+  "saveResume",
+  "pause",
+  "checkPaused",
+  "saveWaiting",
+  "capture",
+  "wait",
+  "inspect",
+  "status",
+  "abort",
+  "reconnect",
+  "saveCancel",
+  "restore",
+  "inspectOriginal",
+  "cancel",
+  "resume",
+  "checkCancelled",
+  "erase",
+  "forget",
+];
+const replies = ["other", "installed", "pending", "accepted", "offline"];
+function flags(item) {
+  if (!item) return 0;
   return (
-    item?.state === "in_progress" &&
-    !item.incognito &&
-    !item.byExtensionId &&
-    (!item.danger || ["safe", "deepScannedSafe"].includes(item.danger)) &&
-    web(item.finalUrl || item.url)
+    (item.state === "in_progress" ? 1 : 0) |
+    (item.paused ? 2 : 0) |
+    (item.incognito ? 4 : 0) |
+    (item.byExtensionId ? 8 : 0) |
+    (item.danger && !["safe", "deepScannedSafe"].includes(item.danger)
+      ? 16
+      : 0) |
+    (web(item.finalUrl || item.url) ? 32 : 0) |
+    (item.state === "interrupted" && item.error === "USER_CANCELED" ? 64 : 0)
   );
 }
 
@@ -119,131 +156,139 @@ async function forget(record) {
   await chrome.storage.local.remove(PREFIX + record.download);
 }
 
-// Persist the decision before touching the browser. A failed cancel must never
-// turn into a resume after a browser restart, or the user gets two copies.
-async function resolveOriginal(record, accepted) {
-  const id = record.download;
-  record.decision = accepted ? "cancel" : "resume";
-  await save(record);
-  const item = await current(id);
-  if (item?.state === "in_progress") {
-    if (accepted) {
-      await chrome.downloads.cancel(id);
-      // Only remove the interrupted entry created by our own cancellation.
-      const closed = await current(id);
-      if (closed?.state === "interrupted" && closed.error === "USER_CANCELED") {
-        await chrome.downloads.erase({ id }).catch(() => {});
-      }
-    } else if (item.paused) {
-      await chrome.downloads.resume(id);
-    }
-  }
-  await forget(record);
-}
-
-async function follow(record, channel, state) {
-  while (state === "pending") {
-    await wait(650);
-    const item = await current(record.download);
-    if (
-      !item ||
-      item.state !== "in_progress" ||
-      !item.paused ||
-      !eligible(item) ||
-      Date.now() >= record.deadline
-    ) {
-      state = await channel.ask({ action: "abort", id: record.id });
-      break;
-    }
-    state = await channel.ask({ action: "status", id: record.id });
-  }
-  if (state === "offline") {
-    // The app may have taken ownership just before a port broke.
-    state = await once({ action: "abort", id: record.id }).catch(
-      () => "offline",
-    );
-  }
-  await resolveOriginal(record, state === "accepted");
-  if (state === "offline")
-    await notify("Bunni stopped responding. Your browser kept the download.");
-}
-
-async function handoff(item) {
-  if (!eligible(item) || item.paused || busy.has(item.id)) return;
-  busy.add(item.id);
-  let channel, record;
+// Each transaction owns its port and durable identifier. Recovery and new
+// downloads use the same Rust policy, including the final cancellation check.
+async function transfer(download, record, options, step) {
+  if (!step || busy.has(download)) return;
+  busy.add(download);
+  let channel,
+    item,
+    offline = false;
   try {
-    const options = await chrome.storage.local.get(DEFAULTS);
-    if (!options.enabled) return;
-    channel = host();
-    // Never pause if the desktop companion is missing.
-    if ((await channel.ask({ action: "ping" })) !== "installed") return;
-    const before = await current(item.id);
-    if (!eligible(before) || before.paused) return;
-    record = {
-      id: crypto.randomUUID(),
-      download: item.id,
-      deadline: Date.now() + 195000,
-      decision: "resume",
-    };
-    await save(record);
-    await chrome.alarms.create(ALARM, { periodInMinutes: 0.5 });
-    await chrome.downloads.pause(item.id);
-    const paused = await current(item.id);
-    if (!eligible(paused) || !paused.paused)
-      return await resolveOriginal(record, false);
-    record.decision = "waiting";
-    await save(record);
-    const state = await channel.ask({
-      action: "capture",
-      id: record.id,
-      url: web(paused.finalUrl || paused.url),
-      name: suggestedName(paused.filename),
-      size: paused.totalBytes > 0 ? paused.totalBytes : null,
-      browser: true,
-      automatic: !options.review,
-    });
-    await follow(record, channel, state);
+    while (step) {
+      let reply;
+      switch (steps[step]) {
+        case "ping":
+        case "abort":
+        case "status":
+          channel ??= host();
+          reply = await channel.ask({ action: steps[step], id: record?.id });
+          break;
+        case "checkOriginal":
+        case "checkPaused":
+        case "inspect":
+        case "inspectOriginal":
+        case "checkCancelled":
+          item = await current(download);
+          break;
+        case "saveResume":
+          record = {
+            id: crypto.randomUUID(),
+            download,
+            deadline: Date.now() + 195000,
+            decision: "resume",
+          };
+          await save(record);
+          await chrome.alarms.create(ALARM, { periodInMinutes: 0.5 });
+          break;
+        case "saveWaiting":
+        case "saveCancel":
+        case "restore":
+          record.decision = {
+            saveWaiting: "waiting",
+            saveCancel: "cancel",
+            restore: "resume",
+          }[steps[step]];
+          await save(record);
+          break;
+        case "pause":
+          await chrome.downloads.pause(download);
+          break;
+        case "capture":
+          reply = await channel.ask({
+            action: "capture",
+            id: record.id,
+            url: web(item.finalUrl || item.url),
+            name: suggestedName(item.filename),
+            size: item.totalBytes > 0 ? item.totalBytes : null,
+            browser: true,
+            automatic: !options.review,
+          });
+          break;
+        case "wait":
+          await wait(650);
+          break;
+        case "reconnect":
+          reply = await once({ action: "abort", id: record.id }).catch(
+            () => "offline",
+          );
+          offline = reply === "offline";
+          break;
+        case "cancel":
+          await chrome.downloads.cancel(download);
+          break;
+        case "resume":
+          await chrome.downloads.resume(download);
+          break;
+        case "erase":
+          await chrome.downloads.erase({ id: download }).catch(() => {});
+          break;
+        case "forget":
+          await forget(record);
+          break;
+        default:
+          throw Error("Unknown Bunni transfer step");
+      }
+      step = policy.advance(
+        step,
+        flags(item),
+        Math.max(0, replies.indexOf(reply)),
+        Date.now() >= record?.deadline,
+        record?.decision === "cancel",
+      );
+    }
+    if (offline)
+      await notify("Bunni stopped responding. Your browser kept the download.");
   } catch {
-    // A Chrome API failure after pause is recoverable via this durable intent.
-    if (record && record.decision === "resume") {
-      await resolveOriginal(record, false).catch(async () => {
-        await chrome.downloads.resume(item.id).catch(() => {});
-      });
+    // A saved waiting/cancel decision must survive API errors until recovery.
+    if (record?.decision === "resume") {
+      try {
+        const original = await current(download);
+        if (original?.state === "in_progress" && original.paused)
+          await chrome.downloads.resume(download);
+        await forget(record);
+      } catch {}
     }
   } finally {
     channel?.close();
-    busy.delete(item.id);
+    busy.delete(download);
   }
 }
-
+async function handoff(item) {
+  if (!policy.begin(flags(item), true)) return;
+  const options = await chrome.storage.local.get(DEFAULTS);
+  return transfer(
+    item.id,
+    null,
+    options,
+    policy.begin(flags(item), options.enabled),
+  );
+}
 async function recover() {
   const all = await chrome.storage.local.get(null);
   const records = Object.entries(all).filter(([key]) => key.startsWith(PREFIX));
-  if (!records.length && !busy.size) {
-    await chrome.alarms.clear(ALARM);
-    return;
-  }
+  if (!records.length && !busy.size) return chrome.alarms.clear(ALARM);
   if (records.length)
     await chrome.alarms.create(ALARM, { periodInMinutes: 0.5 });
   await Promise.allSettled(
-    records.map(async ([, record]) => {
-      if (busy.has(record.download)) return;
-      busy.add(record.download);
-      let channel;
-      try {
-        if (record.decision === "waiting") {
-          channel = host();
-          const state = await channel.ask({ action: "status", id: record.id });
-          await follow(record, channel, state);
-        } else {
-          await resolveOriginal(record, record.decision === "cancel");
-        }
-      } finally {
-        channel?.close();
-        busy.delete(record.download);
-      }
-    }),
+    records.map(([, record]) =>
+      transfer(
+        record.download,
+        record,
+        null,
+        policy.recover(record.decision === "waiting"),
+      ),
+    ),
   );
 }
 
@@ -277,8 +322,10 @@ async function refreshBundle() {
   if (disk.key !== active.key || !/^\d+\.\d+\.\d+$/.test(disk.version)) return;
   const running = active.version.split(".").map(Number);
   const newer = disk.version.split(".").map(Number);
-  const first = newer.findIndex((component, i) => component !== running[i]);
-  if (first < 0 || newer[first] < running[first]) return;
+  if (
+    !policy.should_reload(...running, ...newer, busy.size > 0 || requests > 0)
+  )
+    return;
   if (chrome.runtime.getContexts) {
     const views = await chrome.runtime.getContexts({
       contextTypes: ["POPUP", "TAB"],

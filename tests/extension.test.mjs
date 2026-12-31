@@ -125,6 +125,11 @@ async function environment(overrides = {}) {
     },
   };
   const ctx = vm.createContext({
+    atob,
+    importScripts: (name) => {
+      assert.equal(name, "policy.js");
+      vm.runInContext(readFileSync("extension/policy.js", "utf8"), ctx);
+    },
     chrome,
     fetch: async (url, options) => {
       assert.equal(url, "chrome-extension://test/manifest.json");
