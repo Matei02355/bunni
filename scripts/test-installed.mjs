@@ -116,14 +116,9 @@ public static class BunniWindows {
   assert(["hidden", "visible"].includes(state), "Bunni window state: " + state);
   return state === "visible";
 }
-// Ask Windows for an available loopback port instead of assuming a fixed
-// number is outside the runner's excluded TCP ranges.
-const probe = createServer();
-await new Promise((resolve, reject) =>
-  probe.once("error", reject).listen(0, "127.0.0.1", resolve),
-);
-const debugPort = probe.address().port;
-await new Promise((resolve) => probe.close(resolve));
+// Only the second, test-only NSIS bundle listens on this loopback port.
+const debugPort = Number(process.env.BUNNI_CI_PORT);
+assert(Number.isInteger(debugPort) && debugPort > 0 && debugPort <= 65535);
 const endpoint = "http://127.0.0.1:" + debugPort;
 const env = {
   ...process.env,
@@ -131,7 +126,6 @@ const env = {
     process.env.RUNNER_TEMP,
     "Bunni-WebView-" + randomUUID(),
   ),
-  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debugPort,
 };
 async function until(check, label) {
   let last;
@@ -200,6 +194,19 @@ try {
   await popup.waitForSelector("#status.good", { timeout: 12000 });
   await popup.click("#open");
   await until(visible, "showing the tray window from Chromium");
+  const browserInfo = execFileSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "Get-CimInstance Win32_Process -Filter 'Name = \"msedgewebview2.exe\"' | Where-Object ParentProcessId -eq " +
+        desktop.pid +
+        " | ForEach-Object { if ($_.CommandLine -match '--remote-debugging-port=([0-9]+)') { $Matches[1] } }",
+    ],
+    { encoding: "utf8" },
+  ).trim();
+  console.log("Test WebView2 port", browserInfo || "unreported");
   await until(
     async () => (await fetch(endpoint + "/json/list")).ok,
     "WebView2 after restore",
