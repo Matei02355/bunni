@@ -37,7 +37,7 @@ try {
         autoUpdate: true,
       },
       extension: "C:\\Users\\Alex\\AppData\\Local\\Bunni\\extension",
-      version: "2.2.1",
+      version: "2.2.2",
       update: { phase: "idle" },
     });
     window.startup = true;
