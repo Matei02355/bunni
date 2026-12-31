@@ -24,6 +24,7 @@ Run `npm run dev` to use the desktop window in development. To test browser wake
 - `src-tauri/host` builds a small Rust standard-library helper, the native messaging manifest and per-user installer hooks. The helper is compiled by `build.rs`, uses length-prefixed messages and launches only the sibling app. `src-tauri/src/bridge.rs` receives those messages through a local Windows named pipe.
 - `desktop/src` is the Rust desktop controller and view renderer. It compiles to WebAssembly. Run `npm run desktop` to refresh the local bundle when editing Rust views. The dev, UI test and build commands run this step automatically. Use `cargo test --locked --manifest-path desktop/Cargo.toml` for the controller tests.
 - `ui` contains the DOM adapter, layout and style assets. `extension` is the loadable Manifest V3 extension. Both work without a frontend bundler. Regenerate icons with `npm run icons` after changing `assets/bunni.svg`.
+- `browser/handoff.rs` decides when the extension may pause, transfer, restore or cancel a browser download. Run `npm run policy` before loading an unpacked development copy. The installed extension includes the compiled local module.
 - `extension/manifest.json` contains a fixed public key for a consistent unpacked extension ID. The corresponding origin must match `src-tauri/host/io.bunni.json`. A future store listing may need a different public key and allowed origin. Never commit signing keys.
 
 ## Verification

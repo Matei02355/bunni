@@ -4,7 +4,11 @@
   "private": true,
   "license": "MIT",
   "scripts": {
-    "desktop": "node scripts/build-desktop.mjs",
+    "policy": "node scripts/build-policy.mjs",
+    "pretest": "npm run policy",
+    "pretest:browser": "npm run policy",
+    "pretest:handoff": "npm run policy",
+    "desktop": "npm run policy && node scripts/build-desktop.mjs",
     "predev": "npm run desktop",
     "prebuild": "npm run desktop",
     "pretest:ui": "npm run desktop",
